@@ -30,6 +30,17 @@ let seeded = false;
 async function ensureSeed(): Promise<void> {
   if (seeded) return;
   seeded = true;
+  // The `admin`/`secret` seed exists so the demo login works with zero
+  // setup — but a FIXED, documented credential must never exist in a
+  // production process. Strict production shapes skip the seed entirely:
+  // create the first admin by registering, then promoting the account.
+  const nodeEnv = process.env.NODE_ENV;
+  if (nodeEnv === "production" || nodeEnv === "prod") {
+    console.warn(
+      "[ignex] app: admin seed skipped in production — register a user and promote it instead.",
+    );
+    return;
+  }
   users.set("admin", {
     passwordHash: await hasher.hash("secret"),
     roles: ["admin"],

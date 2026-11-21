@@ -163,12 +163,14 @@ describe.runIf(CAN_BOOT)("user journeys (compiled server)", () => {
       ).toBe(401);
 
       // 4. The access token opens it and carries the registered claims.
+      // Client-supplied roles are IGNORED: registration pins `["user"]` — a
+      // `roles: ["admin"]` body used to self-promote to an admin token.
       const me = await getJson<{ user?: { sub?: string; roles?: string[] } }>(base, "/auth/me", {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       expect(me.status).toBe(200);
       expect(me.body.user?.sub).toBe(username);
-      expect(me.body.user?.roles).toContain("editor");
+      expect(me.body.user?.roles).toEqual(["user"]);
 
       // 5. Refreshing mints a new, working access token.
       const refreshed = await postJson<{ accessToken?: string }>(base, "/auth/refresh", {
