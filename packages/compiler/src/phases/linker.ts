@@ -15,6 +15,7 @@ import { projectPath } from "../utils/path";
 import { isProductionBuild } from "./analysis/app-config";
 import { writeIfChanged } from "./artifacts/write";
 import { prodShapeBunPlugin, runtimeDepPlugin } from "./build-plugins";
+import { repairLazyInitOrdering } from "./init-order";
 import { isOptionalExternal, unresolvedSpecifiers } from "./linker-externals";
 
 /** Minimal Bun.build log shape (message + optional source position). */
@@ -371,6 +372,7 @@ export const runLinkerAsync = async (
 
   const builtPath: string | undefined = result.outputs?.[0]?.path;
   relocateOutput(builtPath, entryPath, outPath);
+  await repairLazyInitOrdering(outPath, ctx);
   await fixSourceMap(opts, builtPath, entryPath, outPath);
   cleanupEntry(entryPath, outPath);
 

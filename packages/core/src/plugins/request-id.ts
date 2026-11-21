@@ -7,7 +7,15 @@ import { mutateHeaders } from "../http/headers";
 import { generateRequestId } from "../http/request-id";
 import type { IgnexPlugin } from "../lifecycle/plugin";
 
-const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+// NOTE — do NOT hoist these regexes to module scope. Bundlers defer
+// module-level bindings into lazy init blocks, and a consumer may legally
+// call this factory during its OWN module evaluation — before those blocks
+// have run (observed with Bun: the barrel's init block fired the async
+// child init without awaiting it, so module-level `HEADER_NAME` was still
+// `undefined` at factory time and the AOT-compiled server crashed at boot).
+// Keep every binding a factory-time read depends on inside the factory;
+// request-time-only bindings (SAFE_ID below) stay module-level, since
+// requests cannot precede boot.
 const SAFE_ID = /^[\x21-\x7E]+$/;
 const DEFAULT_MAX_LENGTH = 128;
 
@@ -36,6 +44,7 @@ const validId = (id: string, maxLength: number): boolean =>
  * specialization. `echo: false` omits the response hook entirely.
  */
 export const requestId = (options: RequestIdOptions = {}): IgnexPlugin => {
+  const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
   const header = options.header ?? "x-request-id";
   if (!HEADER_NAME.test(header)) {
     throw new Error("requestId header must be a valid HTTP header name");
