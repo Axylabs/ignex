@@ -229,12 +229,20 @@ ${features}
 
 ## Scripts
 
-- \`./setup.sh\` (macOS/Linux) or \`setup.bat\` (Windows) - install Bun if missing, then provision this machine: tooling, .env, dependencies, build and a smoke test of the compiled server. Flags: \`--check\` (detection report), \`--docker\`, \`--caddy\`, \`--systemd\`
-- \`${opts.pm} run setup\` - same provisioner without the Bun bootstrap
 - \`${opts.pm} run dev\` - build, watch, and restart the generated server
+- \`./setup.sh\` (macOS/Linux) or \`setup.bat\` (Windows) - install Bun if missing, then provision this machine: tooling, .env, dependencies, build and a smoke test of the compiled server. Run this BEFORE DEPLOYING, not on day one. Flags: \`--check\` (detection report), \`--docker\`, \`--caddy\`, \`--systemd\`
+- \`${opts.pm} run setup\` - same provisioner without the Bun bootstrap
 - \`${opts.pm} run build\` - compile the app
 - \`${opts.pm} run start\` - run the compiled server
 - \`${opts.pm} run route -- products/[id].get\` - scaffold a route
+
+## Native acceleration note
+
+\`bun install\` may print \`Blocked 1 postinstall\` for \`@ignex/castrum\` — bun
+blocks lifecycle scripts of dependencies it has not trusted yet. This is
+HARMLESS here: the addon ships prebuilt binaries and works without the
+script. Optional: \`bun pm trust @ignex/castrum\` to allow its verification
+step.
 
 ## Hello World
 
