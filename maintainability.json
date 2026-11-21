@@ -51,8 +51,8 @@
       "rationale": "debug tracer \u2014 Tier C"
     },
     "packages/compiler/src/cache.ts": {
-      "lines": 556,
-      "rationale": "AOT cache + COMPILER_CACHE_VERSION \u2014 Tier D (cache-version contract \u2014 split with care; 0.9.29 version-history entry)"
+      "lines": 559,
+      "rationale": "AOT cache + COMPILER_CACHE_VERSION \u2014 Tier D (cache-version contract \u2014 split with care; 0.9.29 version-history entry); 0.9.34 version-history entry (linker externalization policy + boot init ordering)"
     },
     "packages/cli/src/commands/ops.ts": {
       "lines": 747,
@@ -67,8 +67,8 @@
       "rationale": "session security \u2014 Tier B (secret rotation ring)"
     },
     "packages/cli/src/commands/dev.ts": {
-      "lines": 542,
-      "rationale": "CLI dev command \u2014 Tier E (signal-handler cleanup in shutdown)"
+      "lines": 612,
+      "rationale": "CLI dev command \u2014 Tier E (signal-handler cleanup in shutdown); dev-loop: cached-build restart skip, .env restart-only path, port-held give-up"
     },
     "packages/cli/src/commands/event.ts": {
       "lines": 510,

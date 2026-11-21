@@ -8,6 +8,48 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Developer experience pass: the dev loop stops fighting itself.**
+  `ignex dev` no longer restarts the server on changes that cannot affect the
+  build: SQLite write-ahead sidecars (`data/auth.db-wal` and friends — the
+  auth/jobs stores touch them continuously, which under ordinary session
+  traffic restarted the server **29 times in 15 seconds**, forever) are
+  ignored, and an incremental-cache hit now means "keep the running server"
+  instead of "bounce it anyway". `.env` edits restart the child WITHOUT a
+  rebuild (env never affects build output) with a short post-spawn grace so
+  the auth module's own key bootstrap doesn't self-trigger, and a crash whose
+  cause is a held port prints ONE message and waits instead of five full
+  boot-failure panels. Measured after: **0 restarts** under the same traffic
+  that previously produced 29; rebuild→respawn ≈ 0.3 s.
+- **Compiler output is quiet by default.** A dev build scrolled dozens of
+  `ℹ️` object dumps, per-route artifact lines and `⏱️` phase timings — the
+  default is now the CLI's own three progress lines; `--verbose` restores the
+  full trace and `warn`/`error` diagnostics always print. The linker also
+  stopped warning about absent optional peers whose absence is normal (the
+  `@ignex/nova` family — core imports them lazily and only when the feature
+  runs), so a scaffold without realtime no longer boots with a red
+  `IGN_LINK_FAILED`; genuinely missing dependencies (castrum, ioredis,
+  nodemailer, …) keep their warning. Cache versions bumped
+  (`COMPILER_CACHE_VERSION` 0.9.34, `MODULES_CACHE_VERSION` 17).
+- **Error envelopes carry `x-request-id`.** The terminal fault report already
+  printed a request id, but the wire response didn't — a client-side 500 had
+  no way to find its server-side report. Error responses now stamp the id
+  (framework-generated or request-id-plugin-assigned); when the request
+  context carries none (the specialized AOT contexts omit it unless the route
+  uses it), a correlation id is synthesized so the header and the fault
+  report always agree. Context-less calls keep the zero-alloc pre-baked 500.
+- **First-day scaffolding flow.** `ignex create` next steps now lead with
+  `bun run dev` and move `setup.sh` (machine provisioning: git/docker/caddy)
+  to "later, before deploying" — it used to be step two, before the app had
+  ever run. The scaffold README matches, documents the harmless
+  `Blocked 1 postinstall` on `@ignex/castrum` (prebuilt binaries; optional
+  `bun pm trust`), and `ignex doctor` detects + explains that state.
+- **Env advisories print once.** `ignex dev` reported unset-optional env vars
+  in the CLI, then the spawned server repeated the same advisory (and a
+  rebuild repeated it again) — every fresh scaffold booted with the same
+  warning 2–3×. The dev CLI's report is canonical now; the spawned server
+  and the CLI's own env-module imports stay quiet behind `IGNEX_ENV_QUIET`.
+  Standalone boots report exactly as before.
+
 - **Hardening round two: the secret-strength gate now covers every credential
   factory.** The session manager has rejected short and known-dev-default
   secrets outside explicit local development since the first hardening pass;
