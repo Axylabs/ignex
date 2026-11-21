@@ -23,9 +23,11 @@
  * `http-errors.ts`.
  */
 
+import { randomToken } from "@ignex/native";
 import { isAppError, statusOf } from "./app-error";
 import { readMappedError, toFault } from "./fault";
 import { faultRequestInfo, reportFault, requestInYourCode } from "./fault-report";
+import type { FaultRequestInfo } from "./fault-vocabulary";
 import { cachedErrorBody, genericStatusMessage, HTTPError, JSON_HEADERS } from "./http-errors";
 import { redactLogText } from "./redact";
 
@@ -104,13 +106,50 @@ const resolveEnvelope = (
  *   (redacted) and `details`. Production is fail-closed for 5xx without it.
  * @param context - The request context, when there is one — adds
  *   method/path/route/requestId to the report (safe to omit).
- * @returns A JSON `Response` with security headers pre-applied.
+ * @returns A JSON `Response` with security headers pre-applied and an
+ *   `x-request-id` header — the correlation key between the wire response and
+ *   the terminal fault report (`request …` line). When the context carries no
+ *   id (the specialized AOT contexts omit it unless the route uses it), one is
+ *   synthesized so client-side 500s stay matchable; context-less calls (the
+ *   Bun.serve last-resort handler) keep the zero-alloc pre-baked envelope.
  */
+/** Stamp `x-request-id` (the client↔server correlation key for errors). */
+const stampRequestId = (response: Response, info: FaultRequestInfo | undefined): Response => {
+  const requestId = info?.requestId;
+  if (!requestId) return response;
+  const headers = new Headers(response.headers);
+  headers.set("x-request-id", requestId);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 export const errorToResponse = (
   err: unknown,
   exposeDetails = false,
   context?: unknown,
 ): Response => {
+  // Extract (defensively — a throwing context getter must never break the
+  // error path) and, when a request context exists but carries NO id, mint a
+  // correlation id: the specialized AOT contexts omit `requestId` unless the
+  // route uses it, so a compiled route's 500 used to have no id at all while
+  // the terminal report printed the debugbar's trace id — two unrelated
+  // identifiers, no way to match a client-side 500 to its server-side report.
+  // The synthesized id goes BOTH onto the response header and into the fault
+  // report, restoring the correlation. No context at all (the Bun.serve
+  // last-resort error handler) keeps the zero-alloc pre-baked envelope.
+  let requestInfo: FaultRequestInfo | undefined;
+  try {
+    requestInfo = faultRequestInfo(context);
+  } catch {
+    requestInfo = undefined;
+  }
+  if (context !== undefined && requestInfo?.requestId === undefined) {
+    requestInfo = { requestId: `req-${randomToken(6)}` };
+  }
+
   // An intentional client-facing status (400/403/404/…) is not an "unhandled"
   // error — never report it. A 5xx typed error IS an operator problem, so it is
   // reported like any other failure.
@@ -119,13 +158,13 @@ export const errorToResponse = (
       reportFault(err, {
         label: REQUEST_FAILED,
         title: REQUEST_FAILED_TITLE,
-        request: faultRequestInfo(context),
+        request: requestInfo,
         inYourCode: requestInYourCode(context),
       });
     }
     // The error decides what a client may see (4xx message, 5xx generic);
     // `exposeErrors` overrides it for a developer.
-    return err.toResponse(undefined, { expose: exposeDetails });
+    return stampRequestId(err.toResponse(undefined, { expose: exposeDetails }), requestInfo);
   }
 
   const { status, code, message, details } = resolveEnvelope(err, exposeDetails);
@@ -137,20 +176,27 @@ export const errorToResponse = (
       fault: toFault(err),
       label: REQUEST_FAILED,
       title: REQUEST_FAILED_TITLE,
-      request: faultRequestInfo(context),
+      request: requestInfo,
       inYourCode: requestInYourCode(context),
     });
   }
 
-  // Hottest path: the generic, fully pre-baked 500.
-  if (status === 500 && code === "INTERNAL_ERROR" && message === "Internal Server Error") {
+  // Hottest path (no request context at all — nothing to stamp): the generic,
+  // fully pre-baked 500.
+  if (
+    requestInfo?.requestId === undefined &&
+    status === 500 &&
+    code === "INTERNAL_ERROR" &&
+    message === "Internal Server Error"
+  ) {
     return new Response(INTERNAL_ERROR_BODY, { status: 500, headers: JSON_HEADERS });
   }
 
-  return new Response(
+  const response = new Response(
     details === undefined
       ? cachedErrorBody(status, code, message)
       : JSON.stringify({ error: message, status, code, details }),
     { status, headers: JSON_HEADERS },
   );
+  return stampRequestId(response, requestInfo);
 };

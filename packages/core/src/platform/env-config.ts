@@ -186,6 +186,12 @@ export function defineEnv<T extends TObject>(
 
   for (const issue of result.issues) {
     if (issue.severity !== "warning") continue;
+    // `ignex dev` reports these advisories in the CLI process BEFORE the
+    // server spawns — the child repeating them meant every fresh scaffold
+    // printed "Optional environment variable not set" 2–3× per boot. The
+    // variable is set only by the dev command's spawn env, never in a
+    // production process manager, so standalone boots keep their report.
+    if (process.env.IGNEX_ENV_QUIET === "1") continue;
     if (onWarning) {
       onWarning(issue);
     } else {
