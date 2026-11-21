@@ -488,13 +488,19 @@ export function appConfigTemplate(
   debugbar,
   devSessionSecret,
   openapi,
+  requestId,
   session,
   type ServerConfig,
 } from "@ignex/core";
 import { env } from "./config/env.js";
 
 export const plugins = [
-${pluginsSpread}${middlewareSpread}  // Developer dashboard (request waterfall, errors + replay, system profile,
+${pluginsSpread}${middlewareSpread}  // Request ids FIRST — every error envelope echoes x-request-id and the
+  // terminal fault report prints the same id, so a client-side 500 can always
+  // be matched to its server-side report (send your own x-request-id to
+  // correlate across services; unknown ids are generated).
+  requestId(),
+  // Developer dashboard (request waterfall, errors + replay, system profile,
   // SDK list, KT docs) at '/__debugbar'. Enabled only in explicit debug mode
   // (NODE_ENV=development or IGNEX_DEBUG=1) — an unset/ambiguous environment
   // (staging) stays OFF. When disabled the plugin marks itself dev-only and
