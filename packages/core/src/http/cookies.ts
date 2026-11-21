@@ -37,6 +37,25 @@ const normalizeSameSite = (sameSite: CookieOptions["sameSite"]): string | undefi
  */
 const COOKIE_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
+/**
+ * Cookie attribute values (`domain`/`path`) must not contain `;`, `\` or
+ * control characters — either would append forged attributes to the
+ * `Set-Cookie` line (`domain: "a.com; Path=/admin"`). Same fail-fast policy
+ * as the name grammar: a corrupted attribute is a programming error, not
+ * something to silently truncate.
+ */
+const assertCookieAttr = (value: string, what: string): void => {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    // `;` (attribute separator), `\`, and C0/C1 control characters.
+    if (code === 59 || code === 92 || code < 32 || code === 127) {
+      throw new TypeError(
+        `invalid cookie ${what} ${JSON.stringify(value)} — must not contain ";", "\\" or control characters`,
+      );
+    }
+  }
+};
+
 const serializeCookiePair = (name: string, value: string, opts: ElysiaCookie): string => {
   if (!COOKIE_NAME_RE.test(name)) {
     throw new TypeError(
@@ -44,6 +63,8 @@ const serializeCookiePair = (name: string, value: string, opts: ElysiaCookie): s
         "(token charset; no spaces, separators or control characters)",
     );
   }
+  if (typeof opts.domain === "string") assertCookieAttr(opts.domain, "domain");
+  if (typeof opts.path === "string") assertCookieAttr(opts.path, "path");
   const parts = [`${name}=${encodeCookieValue(value)}`];
 
   if (opts.domain) parts.push(`Domain=${opts.domain}`);
@@ -141,6 +162,23 @@ export const parseCookieString = (cookieString: string | null): Record<string, s
   return cookiePairsToRecord(cookiePairs(cookieString));
 };
 
+/** Char-code name compare over a span — no slice unless it matches. */
+const nameMatchesAt = (s: string, start: number, name: string): boolean => {
+  const len = name.length;
+  for (let i = 0; i < len; i++) {
+    if (s.charCodeAt(start + i) !== name.charCodeAt(i)) return false;
+  }
+  return true;
+};
+
+/** Trim + DQUOTE-unwrap + percent-decode the raw value span (parser parity). */
+const decodeValueSpan = (s: string, valueStart: number, end: number): string => {
+  const raw = valueStart < 0 ? "" : s.slice(valueStart, end).trim();
+  const unquoted =
+    raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+  return decodeCookieValue(unquoted);
+};
+
 /**
  * Read a SINGLE named cookie from the raw `Cookie` request header — without
  * materializing a full name → value record.
@@ -164,19 +202,45 @@ export const readRequestCookie = (
   let found: string | undefined;
   let count = 0;
 
-  // Count parity with `cookiePairs`: every part with a non-empty trimmed name
-  // is a pair (a bare `foo` token parses to value ""), guard included.
-  for (const part of cookieString.split(";")) {
-    const eq = part.indexOf("=");
-    const partName = (eq < 0 ? part : part.slice(0, eq)).trim();
-    if (!partName) continue;
-    if (count >= MAX_COOKIES) break;
-    count += 1;
-    if (partName !== name) continue;
-    const raw = part.slice(eq + 1).trim();
-    const unquoted =
-      raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
-    found = decodeCookieValue(unquoted);
+  // Index-based scan (no `split(";")` array, no per-part slices): walk the
+  // header by semicolon offsets, compare name spans by char code, and slice
+  // only when the name matches. Semantics are byte-identical to
+  // `parseCookieString(header)[name]` — including the bare-token edge, where
+  // `cookiePairs` yields an empty value (`foo` → "") rather than the whole
+  // part, so a stray token can never masquerade as a session id.
+  const len = cookieString.length;
+  let start = 0;
+  while (start <= len) {
+    let end = cookieString.indexOf(";", start);
+    if (end < 0) end = len;
+
+    const eq = cookieString.indexOf("=", start);
+    let nameEnd: number;
+    let valueStart: number;
+    if (eq < 0 || eq >= end) {
+      nameEnd = end; // bare token — no `=`, value is ""
+      valueStart = -1;
+    } else {
+      nameEnd = eq;
+      valueStart = eq + 1;
+    }
+
+    // Trim the name span (space-only, matching `.trim()` on ASCII parts).
+    let s = start;
+    while (s < nameEnd && cookieString.charCodeAt(s) === 32) s++;
+    let e = nameEnd;
+    while (e > s && cookieString.charCodeAt(e - 1) === 32) e--;
+
+    if (e > s) {
+      if (count >= MAX_COOKIES) break;
+      count += 1;
+      if (e - s === name.length && nameMatchesAt(cookieString, s, name)) {
+        found = decodeValueSpan(cookieString, valueStart, end);
+      }
+    }
+
+    if (end === len) break;
+    start = end + 1;
   }
 
   return found;

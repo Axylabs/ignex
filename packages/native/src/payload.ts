@@ -143,7 +143,18 @@ export const sseEncode = (
   return sseEncodeFallback(event, data, id ?? null, retry ?? null);
 };
 
-/** WHATWG SSE framing: optional `id:`/`event:`/`retry:` lines, `data:` per line, trailing blank line. */
+/**
+ * WHATWG SSE framing: optional `id:`/`event:`/`retry:` lines, `data:` per
+ * line, trailing blank line.
+ *
+ * Field-injection guard: `id`/`event` travel inside single SSE fields, so any
+ * CR/LF in them would fabricate additional fields (`event: "x\ndata: fake"`).
+ * They are stripped — the same treatment `Content-Disposition` filenames
+ * already get. `data` is split on CR-LF, bare CR and LF (the WHATWG grammar
+ * terminates lines on all three), so a bare-CR payload cannot smuggle fields
+ * either. An out-of-range `retry` (non-finite/negative) is dropped instead of
+ * emitting a malformed field browsers must then guess at.
+ */
 export const sseEncodeFallback = (
   event: string | null,
   data: string | Uint8Array,
@@ -151,11 +162,12 @@ export const sseEncodeFallback = (
   retry: number | null,
 ): string => {
   const out: string[] = [];
-  if (id != null) out.push(`id: ${id}\n`);
-  if (event != null) out.push(`event: ${event}\n`);
-  if (retry != null) out.push(`retry: ${retry}\n`);
+  // No-match `replace` returns the receiver — free on the clean hot path.
+  if (id != null) out.push(`id: ${id.replace(/[\r\n]/g, "")}\n`);
+  if (event != null) out.push(`event: ${event.replace(/[\r\n]/g, "")}\n`);
+  if (retry != null && Number.isFinite(retry) && retry >= 0) out.push(`retry: ${retry}\n`);
   const text = typeof data === "string" ? data : fromBytes(data);
-  for (const line of text.split("\n")) out.push(`data: ${line}\n`);
+  for (const line of text.split(/\r\n|\r|\n/)) out.push(`data: ${line}\n`);
   out.push("\n");
   return out.join("");
 };

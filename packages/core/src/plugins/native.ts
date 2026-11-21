@@ -154,6 +154,17 @@ export const nativePreflight = (opts: NativePreflightOptions = {}): IgnexPlugin 
     cors,
     skipWhenSafe = true,
   } = opts;
+  // Same misconfiguration guard the JS `cors()` plugin applies at factory
+  // time: a wildcard origin can never be combined with credentials — the
+  // terminal paths (Rust 204 preflight / 429 / CORS denial AND the JS
+  // fallback below) would echo any requesting origin with
+  // `access-control-allow-credentials: true`, blessing credentialed
+  // cross-origin requests from every site.
+  if (cors?.allowOrigin?.includes("*") && cors.allowCredentials) {
+    throw new Error(
+      "CORS misconfiguration: allowOrigin '*' cannot be used with allowCredentials: true. Use an explicit origin allowlist.",
+    );
+  }
   // Merge the top-level rate-limit/CORS conveniences into the ingress option
   // bag (top-level wins on conflict) so the pipeline is configured in one place.
   const mergedOptions: NativeIngressOptions | undefined =
