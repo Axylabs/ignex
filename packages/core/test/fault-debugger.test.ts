@@ -74,7 +74,7 @@ interface FaultDetail {
 describe("fault-aware debugger", () => {
   it("classifies a typed failure onto the trace and the request list", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async () => {
         throw new DBError("insertOne on gigs failed", {
           kind: "credentials",
@@ -121,7 +121,7 @@ describe("fault-aware debugger", () => {
 
   it("anchors the failure on the span that broke", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         await ctx.debug.span("db: read gigs", "db", async () => {
           throw new DBError("read failed", { kind: "credentials", service: "MongoDB" });
@@ -147,7 +147,7 @@ describe("fault-aware debugger", () => {
 
   it("classifies a span failure that the handler handled", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         try {
           await ctx.debug.span("cache warm", "cache", async () => {
@@ -173,7 +173,7 @@ describe("fault-aware debugger", () => {
 
   it("locates the failure in the application's own code", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async () => {
         const err = new Error("id is required");
         // The real shape of a compiled request: application frame, framework
@@ -209,7 +209,7 @@ describe("fault-aware debugger", () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const app = createApp({
-        plugins: [debugbar({ enabled: true })],
+        plugins: [debugbar({ enabled: true, token: "" })],
         handler: async () => {
           const err = new Error("kaboom");
           err.stack = [
@@ -234,7 +234,7 @@ describe("fault-aware debugger", () => {
 
   it("hands the AI summary the business location too", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async () => {
         const err = new Error("id is required");
         err.stack = [
@@ -257,7 +257,7 @@ describe("fault-aware debugger", () => {
 
   it("filters and searches the ring by fault code", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         if (ctx.url.searchParams.get("mode") === "db") {
           throw new DBError("boom", {
@@ -283,7 +283,7 @@ describe("fault-aware debugger", () => {
 
   it("hands the AI summary the classification and a fault-code histogram", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async () => {
         throw new DBError("insertOne on gigs failed", {
           kind: "credentials",

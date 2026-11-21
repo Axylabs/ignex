@@ -176,7 +176,24 @@ export class MetricsRegistry {
             : "s2xx";
     let stats = this.routes.get(input.routeKey);
     if (!stats) {
-      if (this.routes.size >= this.maxRoutes) return; // cardinality guard
+      // Cardinality guard with recency eviction: a flood of unique raw-path
+      // 404s used to fill the table and then refuse every REAL route until
+      // restart (permanent observability blindness). Evicting the
+      // least-recently-seen series instead means churn only displaces churn —
+      // routes with live traffic keep refreshing `lastTs` and stay visible.
+      // The overflow scan is O(table) but only runs on the (rare) overflow
+      // path; the steady-state hit path stays one Map get.
+      if (this.routes.size >= this.maxRoutes) {
+        let oldestKey: string | null = null;
+        let oldestTs = Number.POSITIVE_INFINITY;
+        for (const [key, s] of this.routes) {
+          if (s.lastTs < oldestTs) {
+            oldestTs = s.lastTs;
+            oldestKey = key;
+          }
+        }
+        if (oldestKey !== null) this.routes.delete(oldestKey);
+      }
       stats = {
         key: input.routeKey,
         requests: 0,
@@ -216,13 +233,19 @@ export class MetricsRegistry {
 
   /**
    * Increment a named counter, optionally labeled. Same name + equivalent
-   * label sets share one series.
+   * label sets share one series. New series beyond {@link MetricsRegistry.maxRoutes}
+   * are DROPPED — a label built from user-controlled data (user id, raw path)
+   * must not grow the map without bound (matches the route-series guard).
    */
   incCounter(name: string, labels?: SpanAttrs, by = 1): void {
     const key = `${name}\u0000${JSON.stringify(labels ?? {})}`;
     const entry = this.counters.get(key);
-    if (entry) entry.value += by;
-    else this.counters.set(key, { labels: labels ?? {}, value: by });
+    if (entry) {
+      entry.value += by;
+      return;
+    }
+    if (this.counters.size >= this.maxRoutes) return; // cardinality guard
+    this.counters.set(key, { labels: labels ?? {}, value: by });
   }
 
   /** Per-route aggregates, busiest first. */

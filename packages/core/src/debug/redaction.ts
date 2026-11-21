@@ -31,6 +31,21 @@ export const captureRedactedHeaders = (headers: Headers): Record<string, string>
 };
 
 /**
+ * Redact an already-captured header record (plain object, e.g. a trace's
+ * raw-internal header snapshot). Used at the PERSISTENCE boundary so
+ * `authorization`/`cookie` values never reach the observatory database —
+ * the in-memory ring keeps raw values only for faithful live replay, but
+ * anything written to disk must be safe to read back (and leak) years later.
+ */
+export const redactHeaderRecord = (headers: Record<string, string>): Record<string, string> => {
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
+  for (const [key, value] of Object.entries(headers)) {
+    out[key] = isRedactedHeader(key) ? "[redacted]" : value;
+  }
+  return out;
+};
+
+/**
  * Capture cap for request/response bodies (UTF-16 code units ≈ bytes for
  * ASCII payloads). Dev-toolbar tradeoff: big enough for realistic JSON
  * fixtures, small enough that a stray huge upload cannot balloon the ring.

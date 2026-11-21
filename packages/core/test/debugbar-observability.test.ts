@@ -22,7 +22,7 @@ const appWith = (
   handler: Parameters<typeof createApp>[0]["handler"] = () => new Response("ok"),
 ): { handler(req: Request, srv?: unknown): Promise<Response> } =>
   createApp({
-    plugins: [debugbar({ enabled: true, path: "/__debugbar", ...options })],
+    plugins: [debugbar({ enabled: true, token: "", path: "/__debugbar", ...options })],
     handler,
   });
 

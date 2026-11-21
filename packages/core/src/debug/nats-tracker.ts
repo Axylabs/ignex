@@ -22,6 +22,7 @@
  * working, the events panel just shows a "not configured" hint.
  */
 
+import { maskCredentials } from "../platform/redact";
 import { createScopedId } from "../security/entropy";
 
 /** One tracked NATS event (outbound publish or inbound message). */
@@ -538,7 +539,9 @@ export class NatsEventTracker {
     return {
       enabled: this.enabled,
       connected: this.conn?.isConnected ?? false,
-      url: this.url,
+      // NATS_URL often embeds user:pass — mask userinfo before the URL
+      // reaches the dashboard JSON (and the boot log line below it).
+      url: this.url ? maskCredentials(this.url) : this.url,
       status: this.conn?.status ?? "disabled",
       total: this.events.length,
       out,

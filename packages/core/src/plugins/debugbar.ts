@@ -20,6 +20,7 @@
  * a single boolean check per request.
  */
 
+import { randomToken } from "@ignex/native";
 import { createDebugApi } from "../debug/api";
 import { ClientRegistry } from "../debug/clients";
 import { captureConsole, installLogStore, LogStore, uninstallLogStore } from "../debug/logs";
@@ -42,6 +43,7 @@ import type { IgnexContext } from "../http/context";
 import type { IgnexRouter } from "../http/router";
 import { bootOrigin } from "../http/serve-boot";
 import type { IgnexPlugin } from "../lifecycle/plugin";
+import { maskCredentials } from "../platform/redact";
 
 /** Options for {@link debugbar}. */
 export interface DebugbarOptions {
@@ -76,13 +78,16 @@ export interface DebugbarOptions {
   /** System sampling interval in ms; `0` disables sampling. Default 1000. */
   systemSampleMs?: number;
   /**
-   * Optional access token. When set, every dashboard endpoint requires the
-   * `x-debugbar-token` header or the path-scoped `__debugbar_token` cookie.
-   * Visiting `{path}/?token=…` once performs the handshake: it validates the
-   * token (constant-time), sets the HttpOnly cookie, and redirects to the
-   * token-less path.
+   * Access token for the dashboard. UNSET (default) generates an ephemeral
+   * token at boot and prints the `?token=` handshake URL once — every
+   * dashboard endpoint then requires the `x-debugbar-token` header or the
+   * path-scoped `__debugbar_token` cookie (the handshake validates the token
+   * constant-time, sets the HttpOnly cookie, and redirects to the token-less
+   * path). An explicitly PROVIDED string is used as-is; `token: ""` restores
+   * the open gate (loopback-only setups), and `token: null` disables
+   * generation for embedders that gate access themselves.
    */
-  token?: string;
+  token?: string | null;
   /** AOT manifest.json location(s) for the KT route map. */
   manifestPaths?: string[];
   /** Published-SDK metadata probes (path to package.json / sdk.json). */
@@ -200,7 +205,13 @@ export const debugbar = (options: DebugbarOptions = {}): IgnexPlugin => {
     enabled,
     path,
     captureBody,
-    token: options.token ?? null,
+    // Secure default: an UNSET token auto-generates an ephemeral one — the
+    // dashboard is a window onto credentials, bodies and live process state,
+    // so `IGNEX_DEBUG=1` on a shared/hosted box must not silently serve it
+    // open. The boot line prints the `?token=` handshake URL once. An
+    // explicitly PROVIDED token is used as-is (`token: ""` deliberately
+    // restores the historic open gate for a loopback-only setup).
+    token: options.token === undefined ? randomToken(24) : options.token,
     store,
     profiler: new SystemProfiler({
       ...(options.systemSampleMs !== undefined ? { sampleMs: options.systemSampleMs } : {}),
@@ -311,8 +322,15 @@ export const debugbar = (options: DebugbarOptions = {}): IgnexPlugin => {
       // resolved before plugin boot), so a plain-HTTP server logs http:// —
       // never a guessed https. Falls back to env heuristics outside a server.
       state.bootUrl = `${bootOrigin()}${state.path}/`;
+      // With the token gate armed (the default), print the ONE-SHOT handshake
+      // URL: visiting it validates the token and swaps it for an HttpOnly
+      // cookie, so the secret never lingers in browser history after the
+      // first load.
+      const accessUrl = state.token
+        ? `${bootOrigin()}${state.path}/?token=${state.token}`
+        : `${state.bootUrl} (open gate — no token configured)`;
       console.log(
-        `[ignex] debugbar: ${state.bootUrl} — overview + actionable insights, waterfall + replay, logs, metrics (Prometheus), leak diagnostics, SQLite history, NATS events, KT docs (debug mode)`,
+        `[ignex] debugbar: ${accessUrl} — overview + actionable insights, waterfall + replay, logs, metrics (Prometheus), leak diagnostics, SQLite history, NATS events, KT docs (debug mode)`,
       );
 
       if (options.logs?.console !== false && state.consoleRestore === null) {
@@ -333,7 +351,7 @@ export const debugbar = (options: DebugbarOptions = {}): IgnexPlugin => {
       const natsStatus = state.nats?.stats();
       if (natsStatus?.enabled === true) {
         console.log(
-          `[ignex] debugbar: NATS events ${natsStatus.connected ? "connected" : `not connected (${natsStatus.status})`} at ${natsStatus.url} — subjects: ${natsStatus.subjects.join(", ")}`,
+          `[ignex] debugbar: NATS events ${natsStatus.connected ? "connected" : `not connected (${natsStatus.status})`} at ${natsStatus.url ? maskCredentials(natsStatus.url) : ""} — subjects: ${natsStatus.subjects.join(", ")}`,
         );
       }
       // Event-loop delay probe: measure how late a 50ms timer fires.
@@ -521,10 +539,19 @@ const captureResponseBody = async (trace: Trace, response: Response): Promise<Re
   try {
     const text = await response.text();
     trace.setResponseBody(text);
+    // `response.text()` returns the DECODED body, so any upstream
+    // `content-length` / `content-encoding` on the original response is now
+    // stale — replaying it verbatim frames the decoded text with the wrong
+    // length (truncated/desynced responses during development). Bun
+    // recomputes `content-length` for a string body once the stale header is
+    // gone.
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    headers.delete("content-encoding");
     return new Response(text, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers,
     });
   } catch {
     return response;
@@ -556,6 +583,9 @@ const finalizeAndStore = async (
     // the bounded trace ring still retains).
     state.metrics.observeRequest({
       method: finished.method,
+      // Unmatched requests keep the raw-path key (useful per-endpoint rows for
+      // handler-only apps); the registry's recency-eviction guard is what
+      // stops a unique-404 flood from blinding the real routes.
       routeKey: `${finished.method} ${finished.route || finished.path}`,
       status: finished.status,
       durationMs: finished.durationMs,
