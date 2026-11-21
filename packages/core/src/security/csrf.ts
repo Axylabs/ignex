@@ -22,7 +22,13 @@ import type { IgnexContext } from "../http/context";
 import { writeCookie } from "../http/cookies";
 import { continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { HttpMethod } from "../types";
-import { normalizeSecrets, type SecretInput, signSecret, verifyBoolWithRing } from "./keyring";
+import {
+  gateSecrets,
+  normalizeSecrets,
+  type SecretInput,
+  signSecret,
+  verifyBoolRing,
+} from "./keyring";
 
 /** Origin enforcement mode for {@link CsrfGuardOptions.origin}. */
 export type CsrfOriginMode = "same-origin" | readonly string[] | false;
@@ -74,11 +80,17 @@ const safeEqual = (a: string, b: string): boolean => {
   return diff === 0;
 };
 
-/** `scheme://host` of the request URL (the origin the server itself saw). */
+/**
+ * `scheme://host` of the request URL (the origin the server itself saw).
+ * Reads `ctx.url` — the context's LAZILY-CACHED URL — instead of parsing
+ * `ctx.req.url` fresh: one `new URL` per request total, shared with every
+ * other `ctx.url` consumer. (URL `protocol`/`host` are normalized
+ * lowercase, so the old defensive `.toLowerCase()` around the comparisons
+ * below allocated two strings per unsafe request for no behavioral change.)
+ */
 const requestOrigin = (ctx: IgnexContext): string | null => {
   try {
-    const url = new URL(ctx.req.url);
-    return `${url.protocol}//${url.host}`;
+    return `${ctx.url.protocol}//${ctx.url.host}`;
   } catch {
     return null;
   }
@@ -95,11 +107,32 @@ const headerOrigin = (value: string | null): string | null => {
   }
 };
 
-/** Session-bound verify key: HMAC(secret, sid) — hex, per ring entry. */
-const sessionBoundSecrets = (secrets: readonly (string | Uint8Array)[], sid: string) =>
-  secrets
+/** Bounded memo for session-derived verify keys (HMAC per ring entry per sid). */
+const SESSION_KEY_MEMO_MAX = 1024;
+
+/**
+ * Session-bound verify keys: HMAC(secret, sid) — hex, per ring entry, memoized
+ * per sid in a bounded FIFO map. Every UNSAFE request under `bindSession`
+ * otherwise re-derives 2 HMACs + a hex encoding per ring entry; a session's
+ * keys never change while its sid is stable, so a memo is exact.
+ */
+const sessionBoundSecrets = (
+  secrets: readonly (string | Uint8Array)[],
+  sid: string,
+  memo: Map<string, readonly string[]>,
+): readonly string[] => {
+  const cached = memo.get(sid);
+  if (cached) return cached;
+  const derived = secrets
     .map((entry) => Buffer.from(hmacSha256(Buffer.from(entry), Buffer.from(sid))))
     .map((bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(""));
+  if (memo.size >= SESSION_KEY_MEMO_MAX) {
+    const oldest = memo.keys().next().value;
+    if (oldest !== undefined) memo.delete(oldest);
+  }
+  memo.set(sid, derived);
+  return derived;
+};
 
 /** Create a double-submit CSRF guard hook. */
 export const createCsrfGuard = (options: CsrfGuardOptions): HookFn => {
@@ -115,17 +148,25 @@ export const createCsrfGuard = (options: CsrfGuardOptions): HookFn => {
     ignore,
   } = options;
   const secrets = normalizeSecrets(secret);
+  gateSecrets(secrets, "createCsrfGuard");
   const effectiveCookieName = hostPrefix ? `__Host-${cookieName}` : cookieName;
   const effectiveCookieOptions = hostPrefix
     ? { ...cookieOptions, secure: true, path: "/" }
     : cookieOptions;
   const allowList = origin === "same-origin" || origin === false ? null : origin;
+  // Factory-time normalization: the allowlist origins parse ONCE (URL
+  // protocol/host are lowercase) instead of per unsafe request.
+  const allowListLower =
+    allowList === null
+      ? null
+      : allowList.map((allowed) => headerOrigin(allowed)).filter((o): o is string => o !== null);
+  const sessionKeyMemo = new Map<string, readonly string[]>();
 
   /** Verify key ring: session-derived when a session cookie is present. */
   const verifyKeys = (ctx: IgnexContext): readonly (string | Uint8Array)[] => {
     if (bindSession === false) return secrets;
     const sid = ctx.cookie[bindSession]?.value;
-    return sid ? sessionBoundSecrets(secrets, sid) : secrets;
+    return sid ? sessionBoundSecrets(secrets, sid, sessionKeyMemo) : secrets;
   };
 
   /**
@@ -140,16 +181,16 @@ export const createCsrfGuard = (options: CsrfGuardOptions): HookFn => {
       headerOrigin(ctx.headers.get("origin")) ?? headerOrigin(ctx.headers.get("referer"));
     if (presented === null) return true;
     const own = requestOrigin(ctx);
-    if (own !== null && safeEqual(presented.toLowerCase(), own.toLowerCase())) return true;
-    if (allowList !== null) {
-      return allowList.some(
-        (allowed) => headerOrigin(allowed)?.toLowerCase() === presented.toLowerCase(),
-      );
-    }
+    // `presented`/`own` are URL-normalized lowercase — direct compare.
+    if (own !== null && safeEqual(presented, own)) return true;
+    if (allowListLower !== null) return allowListLower.some((allowed) => allowed === presented);
     return false;
   };
 
-  return async (ctx) => {
+  // Fully synchronous: token mint + origin check + HMAC verify allocate no
+  // Promise, so installing csrf() no longer pushes the whole pre-hook chain
+  // onto the hook engine's async continuation path.
+  return (ctx) => {
     if (ignore?.(ctx)) return continueHook(ctx);
 
     // Ensure the client has a token cookie (set once, reused across requests).
@@ -175,8 +216,18 @@ export const createCsrfGuard = (options: CsrfGuardOptions): HookFn => {
       cookie !== undefined &&
       header !== null &&
       safeEqual(header, cookie) &&
-      verifyBoolWithRing(keys, (entry) => csrfVerify(header, entry));
+      verifyBoolRing(keys, (entry) => csrfVerify(header, entry));
     if (!valid) {
+      // bindSession availability repair: a token minted while the visitor was
+      // still anonymous (unbound, raw-secret key) can NEVER verify against
+      // session-derived keys once the session appears — without this drop the
+      // browser would 403 on every state-changing request until the cookie
+      // expired (fail-closed self-DoS). Fail closed on THIS request, but
+      // clear the stale cookie so the next safe request mints a fresh token
+      // under the current (session-bound) key.
+      if (bindSession !== false) {
+        ctx.cookie[effectiveCookieName]?.remove(effectiveCookieOptions);
+      }
       return haltHook(Response.json({ error: "CSRF token validation failed" }, { status: 403 }));
     }
 

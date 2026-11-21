@@ -17,7 +17,14 @@ import { err, ok, type Result } from "@ignex/shared";
 import type { IgnexContext } from "../http/context";
 import { readRequestCookie, writeCookie } from "../http/cookies";
 import { continueHook, type HookFn, type HookResult } from "../lifecycle/hooks";
-import { normalizeSecrets, type SecretInput, signSecret, verifyWithRing } from "./keyring";
+import {
+  gateSecrets,
+  isStrictSecretMode,
+  normalizeSecrets,
+  type SecretInput,
+  signSecret,
+  verifyRing,
+} from "./keyring";
 import type { SessionData, SessionStore, SessionStoreOptions } from "./session-store";
 import {
   createMemorySessionStore,
@@ -154,32 +161,6 @@ const lazyCreateMarkers = new WeakMap<object, () => Session | Promise<Session>>(
 type DecodeError = "missing" | "invalid-signature" | "invalid-json" | "invalid-id" | "expired";
 
 /**
- * Escape hatch for local experimentation: set `IGNEX_ALLOW_WEAK_SECRET=1` to
- * bypass the strength checks entirely (a one-time loud warning is printed).
- * Never set this in shared/staging/production environments.
- */
-const WEAK_SECRET_BYPASS_ENV = "IGNEX_ALLOW_WEAK_SECRET";
-
-/** Known developer-default secrets that must never reach a real deployment. */
-const KNOWN_DEV_DEFAULTS = new Set([
-  "dev-secret-change-me",
-  "secret",
-  "changeme",
-  "session-secret",
-]);
-
-/**
- * Strict secret checking whenever we cannot PROVE this is a local dev/test
- * process: `production` obviously, but ALSO an unset/empty `NODE_ENV` — the
- * common staging shape (`bun dist/__server.js` with no environment wiring)
- * that the old production-only guard silently let through.
- */
-const isStrictSecretMode = (): boolean => {
-  const nodeEnv = process.env.NODE_ENV;
-  return nodeEnv == null || nodeEnv === "" || nodeEnv === "production" || nodeEnv === "prod";
-};
-
-/**
  * Create a reusable session manager.
  *
  * Without a `store`, sessions are fully stateless signed cookies. With a
@@ -199,28 +180,7 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
   // cookies. Local iteration stays frictionless; the escape hatch exists for
   // deliberate experiments and warns loudly when used. Every ring entry is
   // gated — a previous (verify-only) key is still a forgeable session.
-  const gateSecret = (entry: string | Uint8Array): void => {
-    if (isStrictSecretMode()) {
-      const asString = typeof entry === "string" ? entry : "";
-      if (entry.length < 16 || KNOWN_DEV_DEFAULTS.has(asString)) {
-        if (process.env[WEAK_SECRET_BYPASS_ENV] === "1") {
-          console.warn(
-            "[ignex] IGNEX_ALLOW_WEAK_SECRET=1 — running with a weak session secret; " +
-              "NEVER enable this outside local development.",
-          );
-        } else {
-          const reason =
-            entry.length < 16 ? "of at least 16 characters" : "that is not a known dev default";
-          throw new TypeError(
-            `createSessionManager requires a secret ${reason} outside local development ` +
-              `(NODE_ENV=${process.env.NODE_ENV ?? "<unset>"}). Generate one, e.g.: ` +
-              "`openssl rand -hex 32`, or use devSessionSecret() for local apps.",
-          );
-        }
-      }
-    }
-  };
-  secrets.forEach(gateSecret);
+  gateSecrets(secrets, "createSessionManager");
   const secret = signSecret(secrets);
   const store = options.store;
   const cookieName = options.cookieName ?? "sid";
@@ -228,14 +188,23 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
   const rolling = options.rolling ?? true;
   const cookieOptions = options.cookieOptions ?? { httpOnly: true, sameSite: "lax", path: "/" };
 
+  // NODE_ENV is fixed for the process, so the strict flag and the Secure
+  // variant of the cookie options are hoisted to construction — a rolling
+  // deployment no longer spreads the options object on every persist().
+  const strictMode = isStrictSecretMode();
+  const cookieOptionsSecure = { ...cookieOptions, secure: true };
+
   // Effective cookie options for a request: apply the `secure` default —
-  // production always sets Secure; dev auto-detects from the request URL so
+  // strict mode (production AND the unwired staging shape) always sets
+  // Secure; explicit local dev auto-detects from the request URL so
   // HTTPS-local hosts get Secure cookies without configuration. An explicit
-  // `cookieOptions.secure` always wins.
+  // `cookieOptions.secure` always wins. (`writeCookie`/`remove` never mutate
+  // the options they receive — they spread — so sharing the hoisted objects
+  // across requests is safe.)
   const effectiveCookieOptions = (ctx: IgnexContext): Partial<Record<string, unknown>> => {
     if (cookieOptions.secure != null) return cookieOptions;
-    const secure = process.env.NODE_ENV === "production" || ctx.req.url.startsWith("https:");
-    return secure ? { ...cookieOptions, secure: true } : cookieOptions;
+    const secure = strictMode || ctx.req.url.startsWith("https:");
+    return secure ? cookieOptionsSecure : cookieOptions;
   };
 
   const now = (): number => Date.now();
@@ -263,7 +232,7 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
 
   /** Fused decoding remains available for cookies written before creation timestamps existed. */
   const decodeFused = (raw: string): Result<Envelope, DecodeError> | null => {
-    const opened = verifyWithRing(secrets, (entry) => sessionOpen(raw, entry));
+    const opened = verifyRing(secrets, (entry) => sessionOpen(raw, entry));
     if (!opened) return null;
     const exp = typeof opened.exp === "number" ? Math.floor(opened.exp) : 0;
     if (opened.id.length === 0) return err("invalid-id");
@@ -276,7 +245,7 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
 
   /** Two-step fallback: verifyCookie + JSON.parse (byte-compatible contract). */
   const decodeFallback = (raw: string): Result<Envelope, DecodeError> => {
-    const unsigned = verifyWithRing(secrets, (entry) => verifyCookie(raw, entry));
+    const unsigned = verifyRing(secrets, (entry) => verifyCookie(raw, entry));
     if (!unsigned) return err("invalid-signature");
     try {
       const payload = JSON.parse(unsigned) as {

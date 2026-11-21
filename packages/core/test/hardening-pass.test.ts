@@ -197,7 +197,7 @@ describe("secret strength guard (env-independent)", () => {
       expect(() =>
         withNodeEnv(undefined, () => createSessionManager({ secret: "short" })),
       ).not.toThrow();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("weak session secret"));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("weak secret"));
     } finally {
       delete process.env.IGNEX_ALLOW_WEAK_SECRET;
       warn.mockRestore();

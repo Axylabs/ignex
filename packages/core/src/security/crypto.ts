@@ -26,11 +26,13 @@ import {
   verifyPasswordAsync,
 } from "@ignex/native";
 import {
+  gateSecret,
+  gateSecrets,
   normalizeSecrets,
   type SecretInput,
   signSecret,
-  verifyBoolWithRing,
-  verifyWithRing,
+  verifyBoolRing,
+  verifyRing,
 } from "./keyring";
 
 export type {
@@ -114,10 +116,16 @@ const warnNoTtl = (): void => {
  * Create a reusable HS256 JWT signer/verifier.
  *
  * @param options - Secret plus optional TTL/issuer/audience constraints.
- * @throws TypeError when `options.secret` is empty.
+ * @throws TypeError when `options.secret` is empty, or an entry is shorter
+ *   than 16 characters / a known dev default outside explicit local
+ *   development — a weak JWT secret forges RBAC claims (`IGNEX_ALLOW_WEAK_SECRET=1`
+ *   escapes, loudly).
  */
 export const createJwt = (options: JwtServiceOptions): JwtService => {
   const secrets = normalizeSecrets(options.secret);
+  // Same strength gate the session manager applies: JWTs carry auth claims,
+  // so a forgeable secret is strictly worse than a forgeable session cookie.
+  gateSecrets(secrets, "createJwt");
   if (options.ttlSeconds === undefined) warnNoTtl();
   const { ttlSeconds, issuer, audience } = options;
 
@@ -156,7 +164,9 @@ export const createJwt = (options: JwtServiceOptions): JwtService => {
       if (verifyOptions.requireExp !== undefined) {
         verifyOpts.requireExp = verifyOptions.requireExp;
       }
-      return validate(verifyWithRing(secrets, (secret) => jwtVerify(token, secret, verifyOpts)));
+      // `secrets` was normalized (+ strength-gated) at construction — the
+      // per-request verify takes the ring directly (no re-validate/copy).
+      return validate(verifyRing(secrets, (secret) => jwtVerify(token, secret, verifyOpts)));
     },
   };
 };
@@ -194,10 +204,17 @@ export interface Ed25519JwtService {
  * produced by {@link generateEd25519Keypair} (and written to `.env` by the
  * auth module only outside production when bootstrap is enabled).
  *
- * @throws TypeError when `options.privateKey`/`options.publicKey` are empty.
+ * @throws TypeError when `options.privateKey`/`options.publicKey` are empty,
+ *   or the private key is implausibly short outside explicit local development
+ *   (a truncated key material is a forgeable signer).
  */
 export const createEd25519Jwt = (options: Ed25519JwtOptions): Ed25519JwtService => {
   assertSecret(options.privateKey, "createEd25519Jwt");
+  // The PRIVATE key is a minting credential like any HMAC secret (the public
+  // key is not — verification material only, no gate). Real base64url DER
+  // keys are hundreds of characters; the same 16-char floor as the symmetric
+  // gate only fires on dev placeholders.
+  gateSecret(options.privateKey, "createEd25519Jwt");
   const publicKeys = normalizeSecrets(options.publicKey);
   if (options.ttlSeconds === undefined) warnNoTtl();
   const { privateKey, ttlSeconds, issuer, audience } = options;
@@ -238,7 +255,7 @@ export const createEd25519Jwt = (options: Ed25519JwtOptions): Ed25519JwtService 
         verifyOpts.requireExp = verifyOptions.requireExp;
       }
       return validate(
-        verifyWithRing(publicKeys, (publicKey) => jwtVerifyEdDsa(token, publicKey, verifyOpts)),
+        verifyRing(publicKeys, (publicKey) => jwtVerifyEdDsa(token, publicKey, verifyOpts)),
       );
     },
   };
@@ -255,13 +272,15 @@ export interface CookieSigner {
  *
  * @param secret - HMAC key, or a rotation ring (current first, previous
  *   after): signs with the current, verifies against every entry.
- * @throws TypeError when `secret` is empty.
+ * @throws TypeError when `secret` is empty, or an entry is weak (short /
+ *   known dev default) outside explicit local development.
  */
 export const createCookieSigner = (secret: SecretInput): CookieSigner => {
   const secrets = normalizeSecrets(secret);
+  gateSecrets(secrets, "createCookieSigner");
   return {
     sign: (value) => signCookie(value, signSecret(secrets)),
-    verify: (signed) => verifyWithRing(secrets, (entry) => verifyCookie(signed, entry)),
+    verify: (signed) => verifyRing(secrets, (entry) => verifyCookie(signed, entry)),
   };
 };
 
@@ -278,13 +297,15 @@ export interface Csrf {
  *
  * @param secret - HMAC key, or a rotation ring (current first, previous
  *   after): mints with the current, verifies against every entry.
- * @throws TypeError when `secret` is empty.
+ * @throws TypeError when `secret` is empty, or an entry is weak (short /
+ *   known dev default) outside explicit local development.
  */
 export const createCsrf = (secret: SecretInput): Csrf => {
   const secrets = normalizeSecrets(secret);
+  gateSecrets(secrets, "createCsrf");
   return {
     token: () => csrfToken(signSecret(secrets)),
-    verify: (token) => verifyBoolWithRing(secrets, (entry) => csrfVerify(token, entry)),
+    verify: (token) => verifyBoolRing(secrets, (entry) => csrfVerify(token, entry)),
   };
 };
 
@@ -331,10 +352,12 @@ export interface Aead {
  * Create a reusable AEAD cipher (AES-256-GCM by default).
  *
  * @param key - Symmetric key; must be non-empty.
- * @throws TypeError when `key` is empty.
+ * @throws TypeError when `key` is empty, or shorter than 16 bytes outside
+ *   explicit local development (a short AEAD key is brute-forceable).
  */
 export const createAead = (key: Uint8Array): Aead => {
   assertSecret(key, "createAead");
+  gateSecret(key, "createAead");
   return {
     encrypt: (nonce, plaintext, algorithm) => aeadEncrypt(key, nonce, plaintext, algorithm),
     decrypt: (nonce, ciphertext, algorithm) => aeadDecrypt(key, nonce, ciphertext, algorithm),
