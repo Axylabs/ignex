@@ -231,10 +231,12 @@ export function envExampleFromSchema(schema: TObject): string {
     if (isRequired) {
       lines.push(`# ${flags} — ${key}`);
       lines.push(`${key}=your-value`);
-    } else if (def !== undefined) {
+    } else if (def !== undefined && !secret) {
       lines.push(`# ${flags} — ${key} (default: ${String(def)})`);
       lines.push(`${key}=${String(def)}`);
     } else {
+      // Secret + default renders a BLANK value: the example file is
+      // committed, and a secret should never carry a default at all.
       lines.push(`# ${flags} — ${key}`);
       lines.push(`${key}=`);
     }

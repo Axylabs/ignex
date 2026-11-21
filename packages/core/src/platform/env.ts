@@ -70,6 +70,14 @@ export const writeEnvKeys = (keys: Record<string, string>, path = ".env"): numbe
   for (const [key, value] of Object.entries(keys)) {
     // Never override an existing .env entry or an actual environment variable.
     if (fileKeys.has(key) || process.env[key] !== undefined) continue;
+    // The writer emits bare `KEY=value` lines — a value carrying \n would
+    // append FORGED lines into .env (e.g. a second secret or an override).
+    // Public API, so this fails fast instead of trusting today's callers.
+    if (/\r|\n|#/.test(value)) {
+      throw new TypeError(
+        `writeEnvKeys: value for ${key} contains a newline or '#' — dotenv line injection`,
+      );
+    }
     pending.push([key, value]);
     process.env[key] = value;
   }

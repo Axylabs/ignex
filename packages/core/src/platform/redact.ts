@@ -20,6 +20,10 @@ const CONNECTION_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]*):[^/\s@]*@/gi;
 const SECRET_PAIR =
   /\b(password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key)=([^&\s;,"')]+)/gi;
 
+/** JSON-shaped secrets: `"password": "…"` — driver fault payloads embed these. */
+const SECRET_JSON =
+  /("[^"]*(?:password|passwd|pwd|secret|token|api[-_]?key|access[-_]?key)[^"]*"\s*:\s*")[^"]*(")/gi;
+
 /** Default clip width for one report line. */
 export const MAX_LOG_LINE = 240;
 
@@ -27,8 +31,9 @@ export const MAX_LOG_LINE = 240;
 export const maskCredentials = (value: string): string =>
   value.replace(CONNECTION_CREDENTIALS, "$1:***@");
 
-/** Mask `password=…` / `token=…` style secret pairs. */
-export const maskSecretPairs = (value: string): string => value.replace(SECRET_PAIR, "$1=***");
+/** Mask `password=…` / `token=…` style secret pairs (and their JSON twins). */
+export const maskSecretPairs = (value: string): string =>
+  value.replace(SECRET_JSON, "$1***$2").replace(SECRET_PAIR, "$1=***");
 
 /** Collapse a value to its first non-empty line and clip it to `max`. */
 export const clipLine = (value: string, max = MAX_LOG_LINE): string => {

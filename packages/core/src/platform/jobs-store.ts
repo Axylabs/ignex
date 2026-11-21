@@ -43,6 +43,7 @@ import { errorMessage } from "@ignex/shared";
 import { createFileStore } from "../data/store/file";
 import { createSqliteStore } from "../data/store/sqlite";
 import type { MaybePromise, Store } from "../data/store/types";
+import { redactLogText } from "./redact";
 
 /** The lifecycle status of a durable job. */
 export type JobStatus = "queued" | "running" | "completed" | "failed";
@@ -325,7 +326,10 @@ const buildStoreJobStore = (store: Store, options: StoreJobStoreOptions = {}): J
         const job = verifyOwner(jobs.get(id), completionOptions?.owner);
         if (!job) return;
         job.attempts += 1;
-        job.lastError = errorMessage(error);
+        // Clipped + credential-masked: driver errors can echo connection
+        // strings or request data, and `lastError` sits in the persisted
+        // job map the dashboard renders.
+        job.lastError = redactLogText(errorMessage(error), 500);
         delete job.leaseUntil;
         job.status = retryAt === undefined ? "failed" : "queued";
         if (retryAt !== undefined) job.runAt = retryAt;
