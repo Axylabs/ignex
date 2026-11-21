@@ -133,13 +133,15 @@ export async function collectDoctorReport(args: string[]): Promise<DoctorReport>
     if (issue.severity === "error") issues.push(`env: ${issue.key}: ${issue.message}`);
   }
 
-  // The scaffold's session secret (`|| "dev-secret-change-me"`) is fine for
-  // local dev but a production footgun — block when the PROJECT's .env says
-  // NODE_ENV=production (not when the doctor process happens to run in prod).
+  // A dev-default session secret (`|| "dev-secret-change-me"` in older
+  // scaffolds; the current scaffold's `env.SESSION_SECRET || devSessionSecret()`
+  // shape) is fine for local dev but a production footgun — block BOTH shapes
+  // when the PROJECT's .env says NODE_ENV=production (not when the doctor
+  // process happens to run in prod).
   const appConfigPath = join(root, "src", "app.config.ts");
+  const appConfig = (await exists(appConfigPath)) ? await readTextFile(appConfigPath) : "";
   const defaultSecret =
-    (await exists(appConfigPath)) &&
-    (await readTextFile(appConfigPath)).includes("dev-secret-change-me");
+    appConfig.includes("dev-secret-change-me") || appConfig.includes("devSessionSecret(");
   const envPath = join(root, ".env");
   const projectIsProd =
     (await exists(envPath)) &&

@@ -53,6 +53,12 @@ import {
 } from "../utils/prompt.js";
 import { writeScaffold } from "../utils/scaffold.js";
 import { generateHexSecret, generateSecret } from "../utils/secrets.js";
+import {
+  validateCiTarget,
+  validateDeployDir,
+  validateDeployInputs,
+  validatePort,
+} from "../utils/validate-deploy.js";
 import { metaFor } from "./registry.js";
 
 export const OPS_TARGETS = ["dockerfile", "compose", "caddy", "ci", "docker", "systemd"] as const;
@@ -232,6 +238,7 @@ async function writeOpsFile(
 }
 
 async function generateDockerfile(root: string, opts: OpsOptions): Promise<void> {
+  validateDeployInputs({ port: opts.port, healthPath: opts.healthPath });
   step("Generating Dockerfile");
   if (
     !(await writeOpsFile(
@@ -258,6 +265,7 @@ async function generateDockerfile(root: string, opts: OpsOptions): Promise<void>
 }
 
 async function generateCompose(root: string, opts: OpsOptions): Promise<void> {
+  validateDeployInputs({ port: opts.port, healthPath: opts.healthPath });
   const composeOpts = {
     appImage: opts.appImage,
     dbUser: opts.dbUser,
@@ -282,8 +290,10 @@ async function generateCompose(root: string, opts: OpsOptions): Promise<void> {
   if (!(await writeOpsFile(root, "docker-compose.yml", composeTemplate(composeOpts), opts.force))) {
     return;
   }
-  await writeOpsFile(root, ".env.docker", dockerEnvTemplate(composeOpts), opts.force);
-  info("Secrets were written to .env.docker — keep it out of version control.");
+  // 0600: the file holds fresh MongoDB/Redis credentials + SESSION_SECRET —
+  // the go-live checklist itself demands mode 600 on secret env files.
+  await writeOpsFile(root, ".env.docker", dockerEnvTemplate(composeOpts), opts.force, 0o600);
+  info("Secrets were written to .env.docker (mode 600) — keep it out of version control.");
 }
 
 async function generateCaddyfile(root: string, opts: OpsOptions): Promise<void> {
@@ -302,6 +312,11 @@ async function generateCaddyfile(root: string, opts: OpsOptions): Promise<void> 
 }
 
 async function generateCi(root: string, opts: OpsOptions): Promise<void> {
+  // Values interpolate into a committed workflow that runs with repository
+  // secrets in scope — YAML-injection via `--deploy-host`/`--deploy-dir` is
+  // rejected here, fail-fast (same contract as the Caddyfile path).
+  if (opts.deployHost) validateCiTarget(opts.deployHost);
+  if (opts.deployDir) validateDeployDir(opts.deployDir);
   step("Generating .github/workflows/ci.yml");
   await writeOpsFile(
     root,
@@ -317,6 +332,15 @@ async function generateCi(root: string, opts: OpsOptions): Promise<void> {
 
 /** Emit the hardened systemd units, the deploy script and the prod env template. */
 async function generateSystemd(root: string, opts: OpsOptions): Promise<void> {
+  validateDeployInputs({
+    projectName: opts.projectName,
+    user: opts.user,
+    appDir: opts.appDir,
+    bunPath: opts.bunPath,
+    port: opts.port,
+    healthPath: opts.healthPath,
+    domain: opts.domain,
+  });
   const name = opts.projectName;
   const composeFile = join(opts.appDir, "docker-compose.yml");
   step("Generating systemd units");
@@ -465,15 +489,16 @@ async function resolveTarget(
   return undefined;
 }
 
-/** Validate --port, defaulting to 3000. */
+/** Validate --port (integer 1-65535), defaulting to 3000. */
 function resolvePort(values: Record<string, unknown>): number | undefined {
   const port = Number(values.port ?? 3000);
-  if (!Number.isFinite(port)) {
-    error(`Invalid --port "${String(values.port)}".`);
+  try {
+    return validatePort(port);
+  } catch {
+    error(`Invalid --port "${String(values.port)}" — expected an integer 1-65535.`);
     process.exitCode = 1;
     return undefined;
   }
-  return port;
 }
 
 /**

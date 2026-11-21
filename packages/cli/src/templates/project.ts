@@ -186,6 +186,8 @@ dist
 coverage
 *.log
 .env
+.env.docker
+deploy/env.production
 .DS_Store
 `;
 }

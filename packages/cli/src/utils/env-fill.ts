@@ -227,7 +227,11 @@ export async function fillEnvSecrets(
   );
 
   if (result.filled.length > 0) {
-    await writeFileEnsuringDir(path, `${result.lines.join("\n")}\n`);
+    // 0600 unconditionally after the fill: a pre-existing 0644 file would
+    // otherwise KEEP its world-readable mode through the write (mode is only
+    // applied at creation) — and this file now holds live secrets. Matches
+    // core's `writeEnvKeys` behavior and the go-live checklist.
+    await writeFileEnsuringDir(path, `${result.lines.join("\n")}\n`, 0o600);
   }
   return { filled: result.filled, kept: result.kept };
 }

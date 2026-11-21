@@ -39,11 +39,29 @@ export const env = defineEnv(envSchema);
 }
 
 describe("resolveProjectName", () => {
-  it("prefers package.json name, falls back to the directory", () => {
+  it("sanitizes a scoped npm name into a valid unit name", () => {
     const root = tmpProject();
     writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@acme/api" }));
     try {
-      expect(resolveProjectName(root)).toBe("@acme/api");
+      // Scoped names are valid npm but invalid systemd (`@`, `/`) — the
+      // resolver reduces them to unit charset so the name can interpolate
+      // into unit filenames and root-run deploy scripts (hardening pass).
+      expect(resolveProjectName(root)).toBe("acme_api");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("never returns a path-like or shell-hostile package name", () => {
+    const root = tmpProject();
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ name: "/etc/systemd/system/pwned" }),
+    );
+    try {
+      const name = resolveProjectName(root);
+      expect(name).not.toContain("/");
+      expect(name.startsWith("etc_systemd_system_pwned")).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
