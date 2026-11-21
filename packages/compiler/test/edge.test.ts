@@ -34,15 +34,43 @@ describe("consoleLogger", () => {
     }
   });
 
-  it("time() returns the function result and logs a metric", () => {
+  it("time() returns the function result and logs a metric (verbose)", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      const logger = consoleLogger();
+      const logger = consoleLogger(true);
       const result = logger.time("phase", () => 42);
       expect(result).toBe(42);
       expect(log).toHaveBeenCalledWith(expect.stringContaining("phase"));
     } finally {
       log.mockRestore();
+    }
+  });
+
+  it("quiet-by-default: info/time print nothing without --verbose (DX)", () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const logger = consoleLogger();
+      logger.info("discovery complete", { files: 7 });
+      const result = logger.time("phase", () => "kept");
+      expect(result).toBe("kept");
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("warn/error always print (actionable diagnostics stay visible)", () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const logger = consoleLogger();
+      logger.warn("exposeErrors is on");
+      logger.error("codegen failed");
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(err).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
     }
   });
 });

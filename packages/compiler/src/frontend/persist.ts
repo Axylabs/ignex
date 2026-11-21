@@ -32,7 +32,7 @@ import type { SourceFile } from "./source-file";
  * 15 — plugin routes, embedded OpenAPI, and fail-closed dependencies (0.9.31).
  * 16 — direct/adaptive native routes and external castrum loading (0.9.32).
  */
-export const MODULES_CACHE_VERSION = "16";
+export const MODULES_CACHE_VERSION = "17";
 const MODULES_CACHE_FILE = ".ignex-modules.json";
 
 interface PersistedModule {
