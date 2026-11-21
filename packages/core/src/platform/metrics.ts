@@ -167,7 +167,10 @@ export const createMetrics = (options: MetricsOptions = {}): Metrics => {
           let entry = counters.get(key);
           if (!entry) {
             if (seriesFull()) {
-              counterHintViews.set(hint, droppedCounter);
+              // The dropped-series sentinel is returned but NOT cached per
+              // hint: hints derived from user-controlled data would otherwise
+              // grow this Map forever even though every series is dropped.
+              // The re-check cost on dropped hints is one labelKey + Map get.
               return droppedCounter;
             }
             entry = { name, labels: { ...labels }, value: 0 };

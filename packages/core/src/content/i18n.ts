@@ -1,6 +1,12 @@
 /**
- * Internationalization — message catalogs, locale negotiation and a request
- * hook that attaches `ctx.t` and `ctx.state.locale`.
+ * @fileoverview Internationalization — message catalogs, locale negotiation
+ * and a request hook that attaches `ctx.t` and `ctx.state.locale`.
+ *
+ * Middleware is allocation-light by construction: locale negotiation is
+ * memoized per Accept-Language header value, plural-category resolution
+ * caches `Intl.PluralRules` instances, and the catalog lookup is
+ * own-property only (hostile locale strings cannot walk the prototype
+ * chain). Catalogs come from `createI18n` or `loadCatalogDir`.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -222,8 +228,17 @@ export const createI18n = (catalogs: Catalogs, options: I18nOptions = {}): I18n 
   // (middleware) avoids allocating + scanning the catalog keys every time.
   const compiled = compileLocales(Object.keys(catalogs));
 
-  const lookup = (key: string, locale?: string): string =>
-    (locale && catalogs[locale]?.[key]) ?? catalogs[fallbackLocale]?.[key] ?? key;
+  // Own-property lookup: a hostile locale string ("__proto__", "constructor")
+  // — possible only when an app forwards request data as the locale — must
+  // resolve through the prototype chain. hasOwn is the one-line structural
+  // fix; the middleware path only ever yields supported tags anyway.
+  const lookup = (key: string, locale?: string): string => {
+    const direct = locale && Object.hasOwn(catalogs, locale) ? catalogs[locale]?.[key] : undefined;
+    const fallback = Object.hasOwn(catalogs, fallbackLocale)
+      ? catalogs[fallbackLocale]?.[key]
+      : undefined;
+    return direct ?? fallback ?? key;
+  };
 
   const i18n: I18n = {
     t(key, params, locale) {
@@ -264,14 +279,29 @@ export const createI18n = (catalogs: Catalogs, options: I18nOptions = {}): I18n 
       const stateKey = middlewareOptions.stateKey ?? "locale";
       const translate = i18n.t;
 
+      // Memoized negotiation: Accept-Language cardinality is tiny compared to
+      // traffic (browsers send a handful of stable header values), so the
+      // raw-header-value → resolved-locale map turns the per-request
+      // parse/sort/scan into one Map lookup. Same bounded-LRU shape as the
+      // Intl.PluralRules cache above.
+      const localeMemo = new Map<string, string>();
+      const LOCALE_MEMO_MAX = 128;
+
       // Sync hook: negotiate the locale and attach `ctx.t`/locale state with
       // no per-request Promise (runHooks only awaits actual Promises).
       return (ctx) => {
-        const locale = negotiateLocaleCompiled(
-          ctx.headers.get("accept-language"),
-          compiled,
-          defaultLocale,
-        );
+        const acceptLanguage = ctx.headers.get("accept-language");
+        let locale = acceptLanguage === null ? undefined : localeMemo.get(acceptLanguage);
+        if (locale === undefined) {
+          locale = negotiateLocaleCompiled(acceptLanguage, compiled, defaultLocale);
+          if (acceptLanguage !== null) {
+            if (localeMemo.size >= LOCALE_MEMO_MAX) {
+              const oldest = localeMemo.keys().next().value;
+              if (oldest !== undefined) localeMemo.delete(oldest);
+            }
+            localeMemo.set(acceptLanguage, locale);
+          }
+        }
         ctx.setState(LOCALE_KEY, locale);
         ctx.setState(stateKey, locale);
 

@@ -25,7 +25,7 @@ import {
   type TokenBucketEntry,
 } from "../data/ratelimit";
 import type { IgnexContext } from "../http/context";
-import { reWrapResponse } from "../http/headers";
+import { mutateHeaders } from "../http/headers";
 import type { IgnexPlugin } from "../lifecycle/plugin";
 import { lastForwardedIp } from "../platform/coerce";
 
@@ -175,8 +175,11 @@ export const rateLimit = (options: RateLimitOptions = {}): IgnexPlugin => {
           ttlMs: windowMs,
         }));
 
+  // Hoisted fragment (factory time): the limit never changes per request.
+  const limitStr = String(maxRequests);
+
   const getHeaders = (state: RateState): Record<string, string> => ({
-    "X-RateLimit-Limit": String(maxRequests),
+    "X-RateLimit-Limit": limitStr,
     "X-RateLimit-Remaining": String(Math.max(0, state.remaining)),
     "X-RateLimit-Reset": String(Math.ceil(state.resetTime / 1000)),
   });
@@ -348,13 +351,17 @@ export const rateLimit = (options: RateLimitOptions = {}): IgnexPlugin => {
 
       if (!state) return response;
 
-      const headers = new Headers(response.headers);
-
-      for (const [k, v] of Object.entries(getHeaders(state))) {
-        headers.set(k, v);
-      }
-
-      return reWrapResponse(response, { headers });
+      // In-place header mutation (the security plugin's shape): the old
+      // path copied `new Headers(response.headers)` + `Object.entries` +
+      // re-wrapped a whole `new Response` on EVERY rate-limited response —
+      // ~3 allocations and a body-stream re-wrap for three header writes.
+      // Hoisted fragments below; `mutateHeaders` skips when Bun supports it
+      // and the values differ.
+      return mutateHeaders(response, (headers) => {
+        headers.set("X-RateLimit-Limit", limitStr);
+        headers.set("X-RateLimit-Remaining", String(Math.max(0, state.remaining)));
+        headers.set("X-RateLimit-Reset", String(Math.ceil(state.resetTime / 1000)));
+      });
     },
   };
 };
