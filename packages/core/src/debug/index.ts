@@ -16,14 +16,10 @@ export {
   type GitTagInfo,
   type PublishedClient,
 } from "./clients";
-export {
-  buildAppKnowledge,
-  buildRouteFileIndex,
-  formatKnowledgeMarkdown,
-  scanDocsInventory,
-  scanProjectAreas,
-  summarizeDbActivity,
-} from "./kt";
+export { buildAppKnowledge, buildRouteFileIndex, formatKnowledgeMarkdown } from "./kt";
+export { scanProjectAreas } from "./kt-areas";
+export { summarizeDbActivity } from "./kt-db-activity";
+export { scanDocsInventory } from "./kt-docs";
 export {
   analyzeSamples,
   forceGc,

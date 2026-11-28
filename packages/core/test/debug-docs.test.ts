@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { readDoc } from "../src/debug/docs";
-import { listAllDocs, scanDocsInventory } from "../src/debug/kt";
+import { listAllDocs, scanDocsInventory } from "../src/debug/kt-docs";
 import { createDocsHandler } from "../src/debug/server/handlers/app-panels";
 
 let dir: string;

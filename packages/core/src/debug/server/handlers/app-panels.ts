@@ -8,12 +8,8 @@ import type { IgnexContext } from "../../../http/context";
 import type { IgnexRouter } from "../../../http/router";
 import type { NovaEventTrace, NovaEventTraceRow } from "../../../plugins/nova";
 import { readDoc } from "../../docs";
-import {
-  buildAppKnowledge,
-  countManifestRoutes,
-  formatKnowledgeMarkdown,
-  scanDocsInventory,
-} from "../../kt";
+import { buildAppKnowledge, countManifestRoutes, formatKnowledgeMarkdown } from "../../kt";
+import { scanDocsInventory } from "../../kt-docs";
 import { renderMarkdownHtml } from "../../markdown";
 import type { NatsEventSummary, NatsEventTracker } from "../../nats-tracker";
 import { json } from "../../respond";

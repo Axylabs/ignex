@@ -58,17 +58,9 @@
       "lines": 417,
       "rationale": "accept-language memo + own-property catalog lookup (hardening round 2)"
     },
-    "packages/core/src/debug/kt.ts": {
-      "lines": 627,
-      "rationale": "debug knowledge-tree engine \u2014 Tier C; env values credentials-masked at the KT knowledge surface"
-    },
     "packages/core/src/debug/nats-tracker.ts": {
       "lines": 572,
       "rationale": "debug NATS tracker \u2014 Tier C"
-    },
-    "packages/core/src/debug/persist.ts": {
-      "lines": 660,
-      "rationale": "debug persistence + history \u2014 Tier C; storage-boundary header redaction + 0600/0700 db permissions"
     },
     "packages/core/src/debug/server/handlers/app-panels.ts": {
       "lines": 658,
