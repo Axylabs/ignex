@@ -34,7 +34,6 @@ describe("buildProject (integration with @ignex/compiler)", () => {
     const { opts } = await buildProject(dir, {});
     const entry = await findServerEntry(dir, opts);
     expect(entry).toBe(join(dir, ".ignex", "server.js"));
-    expect(entry).toBeDefined();
     expect(existsSync(entry as string)).toBe(true);
   });
 

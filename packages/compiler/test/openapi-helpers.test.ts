@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { CompilerOptions, RouteIR } from "../src";
-import { generateOpenApi, parseRouteFilename } from "../src";
+import { generateOpenApi } from "../src";
 
 /** The minimal RouteIR shape the standalone script constructs. */
 const scriptRoute = (
@@ -27,33 +27,9 @@ const scriptRoute = (
 
 const opts = { serviceName: "ignex" } as CompilerOptions;
 
-describe("parseRouteFilename (shared by CLI, compiler, script)", () => {
-  it("decodes the file-based routing convention", () => {
-    expect(parseRouteFilename("index.get.ts")).toMatchObject({
-      method: "GET",
-      path: "/",
-      paramNames: [],
-      isStatic: true,
-    });
-    expect(parseRouteFilename("users/[id].get.ts")).toMatchObject({
-      method: "GET",
-      path: "/users/:id",
-      paramNames: ["id"],
-      isDynamic: true,
-    });
-    expect(parseRouteFilename("files/[...rest].post.ts")).toMatchObject({
-      method: "POST",
-      path: "/files/*rest",
-      paramNames: ["rest"],
-      isDynamic: true,
-    });
-    // Method aliases + uppercase suffixes normalize the same way.
-    expect(parseRouteFilename("admin/route.DEL.ts")).toMatchObject({
-      method: "DELETE",
-      path: "/admin/route",
-    });
-  });
-});
+// Filename-lowering parse vectors (index root shape, dynamic/catch-all
+// segments, uppercase method aliases) are pinned by ir.test.ts
+// ("parseRouteFilename (file-based routing lowering)"); not repeated here.
 
 describe("generateOpenApi over the script's RouteIR shape", () => {
   it("emits path params, requestBody, and responses from schemaDoc", () => {

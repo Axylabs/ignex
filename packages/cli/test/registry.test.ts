@@ -28,6 +28,7 @@ describe("registry", () => {
     expect(findCommand("init")?.name).toBe("create");
     expect(findCommand("r")?.name).toBe("route");
     expect(findCommand("devops")?.name).toBe("ops");
+    expect(findCommand("hotroute")?.name).toBe("hotroute");
     expect(findCommand("does-not-exist")).toBeUndefined();
   });
 

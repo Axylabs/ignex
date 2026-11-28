@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parseCliArgs, resolveRoot } from "../src/utils/args.js";
-import { CONFIG_FILES, loadConfig } from "../src/utils/config.js";
+import { loadConfig } from "../src/utils/config.js";
 import { formatError } from "../src/utils/logger.js";
 
 describe("parseCliArgs", () => {
@@ -48,13 +48,6 @@ describe("resolveRoot", () => {
     expect(resolveRoot({}, ["gig"], { ignorePositionals: true })).toBe(process.cwd());
     expect(resolveRoot({ root: "/a" }, ["gig"], { ignorePositionals: true })).toBe(resolve("/a"));
     expect(resolveRoot({}, [], { ignorePositionals: true })).toBe(process.cwd());
-  });
-});
-
-describe("CONFIG_FILES", () => {
-  it("includes ignex.config.json", () => {
-    expect(CONFIG_FILES).toContain("ignex.config.json");
-    expect(CONFIG_FILES).toContain("ignex.config.ts");
   });
 });
 

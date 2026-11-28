@@ -12,9 +12,11 @@ import { SourceManager } from "../src/frontend";
 import { lowerRoute, parseRouteFilename } from "../src/ir";
 import type { RouteIR } from "../src/ir/route";
 import { silentLogger } from "../src/logger";
+import { normalizeHttpMethod } from "../src/options";
 import { runOptimization } from "../src/phases/optimization";
 import { createDefaultOptions } from "../src/types";
 import { clearParseCache } from "../src/utils/ast";
+import { wildcardNames } from "../src/utils/route-path";
 
 const makeSource = (sourceManager: SourceManager, rel: string, content: string) => {
   const source = sourceManager.fromSource(`/virtual/${rel}`, rel, content);
@@ -35,6 +37,9 @@ describe("parseRouteFilename (file-based routing lowering)", () => {
     expect(parseRouteFilename("echo.post.ts")?.method).toBe("POST");
     expect(parseRouteFilename("health.get.ts")?.method).toBe("GET");
     expect(parseRouteFilename("upload.post.ts")?.method).toBe("POST");
+    // Uppercase suffixes normalize like their lowercase aliases.
+    expect(parseRouteFilename("admin/route.DEL.ts")?.method).toBe("DELETE");
+    expect(parseRouteFilename("admin/route.DEL.ts")?.path).toBe("/admin/route");
   });
 
   it("defaults to GET and drops an unrecognized last segment", () => {
@@ -51,6 +56,10 @@ describe("parseRouteFilename (file-based routing lowering)", () => {
     // `x/index.get.ts` are detected as exact duplicates.
     expect(parseRouteFilename("api/index.post.ts")?.path).toBe("/api");
     expect(parseRouteFilename("a/b/index.get.ts")?.path).toBe("/a/b");
+    // The index root is static with no params.
+    const index = parseRouteFilename("index.get.ts");
+    expect(index?.paramNames).toEqual([]);
+    expect(index?.isStatic).toBe(true);
   });
 
   it("decodes dynamic segments into :params and *wildcards", () => {
@@ -69,6 +78,23 @@ describe("parseRouteFilename (file-based routing lowering)", () => {
   it("computes the segment count", () => {
     expect(parseRouteFilename("a/b/c.get.ts")?.segmentCount).toBe(3);
     expect(parseRouteFilename("index.get.ts")?.segmentCount).toBe(0);
+  });
+
+  it("keeps only the last method suffix when the filename carries two", () => {
+    const parsed = parseRouteFilename("thing.get.post.ts");
+    expect(parsed?.method).toBe("POST");
+    expect(parsed?.path).toBe("/thing.get");
+  });
+
+  it("normalizes method aliases case-insensitively (del → DELETE)", () => {
+    expect(normalizeHttpMethod("del")).toBe("DELETE");
+    expect(normalizeHttpMethod("patch")).toBe("PATCH");
+    expect(normalizeHttpMethod("nope")).toBeUndefined();
+  });
+
+  it("wildcard extraction ignores non-word characters after *", () => {
+    expect(wildcardNames("/files/*path")).toEqual(["path"]);
+    expect(wildcardNames("/files/*")).toEqual([]);
   });
 });
 

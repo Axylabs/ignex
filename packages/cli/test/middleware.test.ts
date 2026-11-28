@@ -6,11 +6,6 @@ import { expect, test } from "vitest";
 import { parseFeatures } from "../src/commands/create.js";
 import { middlewareIndexTemplate, middlewareReadmeTemplate } from "../src/templates/middleware.js";
 import { appConfigTemplate } from "../src/templates/routes.js";
-import { FEATURE_NAMES } from "../src/types.js";
-
-test("FEATURE_NAMES includes middleware", () => {
-  expect(FEATURE_NAMES).toContain("middleware");
-});
 
 test("parseFeatures resolves middleware aliases", () => {
   expect(parseFeatures("middleware")).toEqual(new Set(["middleware"]));

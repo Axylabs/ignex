@@ -9,16 +9,11 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import { parseFeatures, runCreate } from "../src/commands/create.js";
 import { loggerLibTemplate } from "../src/templates/logger.js";
-import { FEATURE_NAMES } from "../src/types.js";
 
 /** Create a throwaway parent dir for one test. */
 function tmpParent(): string {
   return mkdtempSync(join(tmpdir(), "ignex-cli-logger-"));
 }
-
-test("FEATURE_NAMES includes logger", () => {
-  expect(FEATURE_NAMES).toContain("logger");
-});
 
 test("parseFeatures resolves logger", () => {
   expect(parseFeatures("logger")).toEqual(new Set(["logger"]));

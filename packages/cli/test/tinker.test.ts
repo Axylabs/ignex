@@ -60,15 +60,7 @@ describe("tinker context loading", () => {
     expect(res.stdout).toContain("ignex>");
   });
 
-  it("declares tinker in the command registry with a --no-db flag", async () => {
-    const { findCommand } = await import("../src/commands/registry.js");
-    const { loadCommand } = await import("../src/commands/loaders.js");
-    const { renderCommandHelp } = await import("../src/usage.js");
-    const cmd = findCommand("tinker");
-    expect(cmd?.name).toBe("tinker");
-    expect(cmd?.aliases).toContain("repl");
-    const def = await loadCommand("tinker");
-    const help = await renderCommandHelp(def as never);
-    expect(help).toContain("--no-db");
-  });
+  // Registry presence, the `repl` alias, and the --no-db flag in help are
+  // pinned by registry.test.ts ("declares the tinker REPL command"); not
+  // repeated here.
 });
