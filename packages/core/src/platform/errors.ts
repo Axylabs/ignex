@@ -126,6 +126,22 @@ const stampRequestId = (response: Response, info: FaultRequestInfo | undefined):
   });
 };
 
+/**
+ * Convert any thrown value into an error `Response`.
+ *
+ * Typed errors map to their own status/code/body. Everything else becomes a 500:
+ * the message is only exposed when `exposeDetails` is true (otherwise a generic
+ * "Internal Server Error" envelope prevents detail leak) — but the failure is
+ * always reported with its classification, so a masked 500 is still diagnosable
+ * from the logs.
+ *
+ * @param err - The thrown value.
+ * @param exposeDetails - Development / `exposeErrors`: include the real message
+ *   (redacted) and `details`. Production is fail-closed for 5xx without it.
+ * @param context - The request context, when there is one — adds
+ *   method/path/route/requestId to the report (safe to omit).
+ * @returns A JSON `Response` with security headers pre-applied.
+ */
 export const errorToResponse = (
   err: unknown,
   exposeDetails = false,

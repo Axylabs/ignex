@@ -28,6 +28,7 @@ import type { IgnexContext } from "../http/context";
 import { mutateHeaders } from "../http/headers";
 import type { IgnexPlugin } from "../lifecycle/plugin";
 import { lastForwardedIp } from "../platform/coerce";
+import { emitSecurityEvent, subjectFromContext } from "../security/audit";
 
 /** One-time warning when IP detection is unavailable (see onRequest below). */
 let anonymousWarned = false;
@@ -84,6 +85,13 @@ export interface RateLimitOptions {
   storeMax?: number;
   trustProxy?: boolean;
   keyGenerator?: (ctx: IgnexContext) => string;
+  /**
+   * Default key tiering when no `keyGenerator` is supplied. `"auto"`
+   * (default) keys AUTHENTICATED requests by subject (`u:<sub>`) and
+   * anonymous ones by ip; `"ip"` keys everything by ip (the historic
+   * behavior). An explicit `keyGenerator` always wins.
+   */
+  key?: "auto" | "ip";
   skip?: (ctx: IgnexContext) => boolean;
   message?: string;
   /**
@@ -139,9 +147,20 @@ export const rateLimit = (options: RateLimitOptions = {}): IgnexPlugin => {
     algorithm = "fixed-window",
     native = false,
     onStoreError = "open",
+    key = "auto",
   } = options;
 
+  /**
+   * Default keying. `"auto"` (default): an AUTHENTICATED subject keys by its
+   * `sub` claim (`u:<sub>` — one budget per identity regardless of IP or
+   * device, and a shared-NAT office cannot exhaust one employee's quota);
+   * anonymous requests key by client ip. `"ip"` restores pure-IP buckets.
+   */
   const defaultKeyGenerator = (ctx: IgnexContext): string => {
+    if (key === "auto") {
+      const sub = subjectFromContext(ctx);
+      if (sub !== null) return `u:${sub}`;
+    }
     if (trustProxy) {
       // Rightmost entry: appended by the trusted proxy, so a client cannot
       // rotate it per request (the leftmost entry is fully spoofable).
@@ -230,7 +249,10 @@ export const rateLimit = (options: RateLimitOptions = {}): IgnexPlugin => {
 
   /** Finish an onRequest: 429 when the budget is exhausted, else record + pass. */
   const finishCheck = (ctx: IgnexContext, state: RateState): IgnexContext | Response => {
-    if (!state.allowed) return limitResponse(state);
+    if (!state.allowed) {
+      emitSecurityEvent("rate_limited", ctx, "budget exhausted", subjectFromContext(ctx));
+      return limitResponse(state);
+    }
     ctx.setState("__ratelimit", state);
     return ctx;
   };

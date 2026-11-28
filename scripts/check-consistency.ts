@@ -22,6 +22,12 @@
  *                      added subpath must be a deliberate baseline update
  *                      (`scripts/api-surface.json`), and every target must
  *                      exist on disk.
+ *   6. advisory-expiry — dated suppression windows in `osv-scanner.toml`
+ *                      (`ignoreUntil` / the v2.7.1+ `effectiveUntil` rename)
+ *                      must not sit past their end date: an expired window
+ *                      fails the gate with file/line + the expired date,
+ *                      forcing a deliberate re-review instead of an advisory
+ *                      exception drifting open forever.
  *
  * Usage:
  *   bun scripts/check-consistency.ts              # gate (exit 1 on violation)
@@ -105,6 +111,69 @@ const findBareSemver = (text: string): string[] => {
 /** Parse the `<major>.<minor>.x` supported row out of `SECURITY.md`. */
 const supportedMinor = (text: string): string | null =>
   text.match(/\|\s*(\d+\.\d+)\.x\s*\|/)?.[1] ?? null;
+
+// ── Rule 6: dated advisory-suppression windows ─────────────────────────────
+
+/**
+ * Expiry key spellings for `osv-scanner.toml` `[[IgnoredVulns]]` entries.
+ * The scanner image pinned in ci.yml decides which one is live (v2.7.0 spells
+ * it `ignoreUntil`; v2.7.1+ renamed it to `effectiveUntil`, osv-scanner PR
+ * #3184 — see the NOTE in osv-scanner.toml). The gate accepts BOTH so a
+ * scanner-image bump can never silently unschedule the review.
+ */
+const ADVISORY_EXPIRY_KEYS = ["ignoreUntil", "effectiveUntil"] as const;
+
+/** One dated expiry marker, with the file line and advisory id for the report. */
+interface AdvisoryExpiry {
+  key: string;
+  id: string | null;
+  date: string;
+  line: number;
+}
+
+/** ISO `YYYY-MM-DD` dates compare correctly as plain strings. */
+const isExpiredDate = (date: string, today: string): boolean => date < today;
+
+/**
+ * Extract every dated advisory-expiry marker (`ignoreUntil`/`effectiveUntil =
+ * YYYY-MM-DD`) with 1-based line numbers and the nearest preceding
+ * `id = "…"` for context. Line-oriented (no TOML dependency) — the config is
+ * machine-written and one key per line.
+ */
+const parseAdvisoryExpiries = (text: string): AdvisoryExpiry[] => {
+  const out: AdvisoryExpiry[] = [];
+  const keyRe = new RegExp(
+    `^\\s*(${ADVISORY_EXPIRY_KEYS.join("|")})\\s*=\\s*(\\d{4}-\\d{2}-\\d{2})\\s*$`,
+  );
+  const idRe = /^\s*id\s*=\s*"([^"]+)"/;
+  const lines = text.split("\n");
+  let currentId: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const id = idRe.exec(line)?.[1];
+    if (id !== undefined) {
+      currentId = id;
+      continue;
+    }
+    const m = keyRe.exec(line);
+    if (m) out.push({ key: m[1] ?? "", id: currentId, date: m[2] ?? "", line: i + 1 });
+  }
+  return out;
+};
+
+/** Rule 6 — a suppression whose window has passed must fail the gate. */
+const checkAdvisoryExpiry = (diags: string[]): void => {
+  const file = join(ROOT, "osv-scanner.toml");
+  if (!existsSync(file)) return;
+  const today = new Date().toISOString().slice(0, 10);
+  for (const e of parseAdvisoryExpiries(readFileSync(file, "utf8"))) {
+    if (!isExpiredDate(e.date, today)) continue;
+    diags.push(
+      `${rel(file)}:${e.line}: advisory ignore${e.id ? ` (\`${e.id}\`)` : ""} expired ${e.date} ` +
+        `(key \`${e.key}\`) — re-review the suppression: remove the entry or re-add it with a fresh rationale`,
+    );
+  }
+};
 
 /** Where the committed public-API contract lives. */
 const BASELINE = "scripts/api-surface.json";
@@ -216,6 +285,27 @@ const selfTest = (): void => {
   // supportedMinor.
   if (supportedMinor("| 0.2.x | \u2705 |") !== "0.2") fail("supported row missed");
   if (supportedMinor("no table here") !== null) fail("absent row should be null");
+  // advisory-expiry parser: both key spellings parse with line + id context.
+  const past = parseAdvisoryExpiries(
+    '[[IgnoredVulns]]\nid = "GHSA-past"\nignoreUntil = 2020-01-01\n',
+  );
+  if (past.length !== 1) fail("past-dated ignore missed");
+  if (past[0]?.date !== "2020-01-01" || past[0]?.id !== "GHSA-past" || past[0]?.line !== 3) {
+    fail("past-dated ignore parsed wrong (date/id/line)");
+  }
+  if (past[0]?.key !== "ignoreUntil") fail("v2.7.0 key name lost");
+  const future = parseAdvisoryExpiries(
+    '[[IgnoredVulns]]\nid = "GHSA-future"\neffectiveUntil = 2999-12-31\n',
+  );
+  if (future.length !== 1 || future[0]?.key !== "effectiveUntil") {
+    fail("v2.7.1+ `effectiveUntil` spelling not normalized");
+  }
+  // Expiry judgment: PAST date must fail, FUTURE date must pass, and the end
+  // date itself is still inside the window (review is forced the day AFTER).
+  if (!isExpiredDate("2020-01-01", "2026-11-21")) fail("past date must count as expired");
+  if (isExpiredDate("2999-12-31", "2026-11-21")) fail("future date must not count as expired");
+  if (isExpiredDate("2026-11-21", "2026-11-21"))
+    fail("end date itself must stay inside the window");
   console.log("\u2714 check-consistency self-test passed");
 };
 
@@ -290,6 +380,7 @@ const main = (): void => {
   }
   checkVersions(pkg.version, diags);
   checkSurface(false, diags);
+  checkAdvisoryExpiry(diags);
 
   if (diags.length > 0) {
     console.error(`\u2716 consistency: ${diags.length} problem(s)`);

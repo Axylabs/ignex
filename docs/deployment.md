@@ -556,3 +556,11 @@ with the scaffold's `setup.sh --docker --caddy --systemd`.
 See also: [docs/sdk.md] (distributing the typed client), [docs/stability.md]
 (risk register + gates), [docs/cookbook.md] (recipes), [docs/architecture.md]
 (package layout + the AOT contract).
+
+For the operator-facing hardening pass over a deployed app — run as non-root,
+read-only filesystem with writable dirs for the SQLite stores, env-secret
+discipline (`SESSION_SECRET`, keyring rotation), TLS, `trustProxy` header
+trust, readiness-probe configuration and the token-gated surfaces (debugbar
+token, Prometheus metrics, `healthProbe` `detailToken`) — see the
+[production hardening guide](https://axylabs.github.io/ignex/guide/production-hardening)
+on the docs site.

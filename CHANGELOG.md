@@ -6,7 +6,82 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Enterprise hardening round 3.** The identity/audit tier:
+  - **OIDC sign-in** (`oidc()`): full authorization-code + PKCE (S256) flow —
+    discovery (or pinned endpoints/static JWKS), state cookie (signed,
+    short-TTL, spent on use), token exchange, ID-token verification via
+    WebCrypto (RS256/PS256/ES256, iss/aud/exp/nonce), claims→user mapping,
+    and an `onSuccess` hook for the session-rotate fixation defense. The
+    verifier is exported (`verifyIdToken`) so other channels reuse the
+    pinning-tested path. Hermetically testable via `fetchImpl` injection.
+  - **Security-audit event spine**: one sync, redacted, throw-contained
+    dispatch (`emitSecurityEvent`) wired into every halt point — auth 401,
+    RBAC denial (with subject), CSRF origin/token rejects, session tamper,
+    rate-limit trips, cross-origin WS denials. `securityAudit()` installs a
+    console-JSON or custom sink for SIEM shippers; no sink = zero cost.
+  - **Webhook signatures** (`signWebhook`/`verifyWebhook`): Stripe-style
+    `t=,v1=` envelopes, constant-time compare, provider rotation support,
+    bounded replay window.
+  - **Encryption-at-rest** (`createSealer`): AEAD-sealed text values with
+    context domain separation and a key-rotation ring, over the same
+    secret-strength gate as every other credential factory.
+  - **Session policy bounds**: `idleSeconds` (max inactivity on the signed
+    envelope's write time), `absoluteSeconds` (hard lifetime ceiling rolling
+    cannot extend), and `bumpVersion()` (logout-everywhere; legacy
+    version-less envelopes are accepted until natural expiry — upgrades never
+    mass-logout).
+  - **Wire-level security guardrails**: cross-origin WebSocket upgrades are
+    rejected 403 before the handshake (presented-Origin same-origin check;
+    header-less allowed by default since Bun/native clients omit it —
+    `allowMissingOrigin: false` for strict deployments); route `consumes`
+    allowlists reject confused media types with 415 before the handler;
+    `healthProbe({ detailToken })` gates failing-check error details behind
+    a bearer token (production advisory recommends it); the rate limiter keys
+    AUTHENTICATED requests by subject (`key: "auto"` default — one quota per
+    identity across devices; `key: "ip"` restores the historic behavior).
+  - **CI/supply-chain**: nightly registry-addon parity lane (exercises the
+    npm-installed castrum binaries, non-blocking), advisory-expiry gate in
+    `check:consistency` (`ignoreUntil`/`effectiveUntil` windows that passed
+    now fail the gate), a fast-check fuzz lane for the pure parsers (cookie,
+    redirect classifier, SSE sanitizer, header sanitizer) wired into
+    `verify:full`, and an operator-facing production-hardening guide on the
+    docs site.
+
 ### Changed
+
+- **RBAC permission matching fails closed on empty strings.**
+  `permissionMatches("", "")` used to return true (an empty requirement equals
+  an empty grant through the exact-match fallback), so a hostile credential
+  carrying an empty-string permission claim satisfied a `can("")` guard. Empty
+  requirements/grants now never match, trailing/leading/inner stars are exact
+  strings (no prefix widening), and the negative directions are pinned in
+  `rbac.test.ts`.
+
+- **Test-suite consolidation pass: duplicates removed, adversarial coverage
+  added.** ~30 duplicated tests were collapsed into their owning domain files
+  (lifecycle halt/replace semantics, malformed-JSON/413 body bounds, cookie
+  DoS caps, the secret-strength gate matrix — now all in
+  `secret-gates.test.ts`, error envelopes, TypeBox interop, nativePreflight
+  fail-closed, app-level session/proxy/upload journeys), tautologies replaced
+  with structural assertions (the knowledge-markdown snapshot became section +
+  table pins, the debugbar icon "non-empty union" guard stays because the
+  other icon tests pass vacuously without it), and the wall-clock rate-limiter
+  timing test was dropped. New coverage where it matters: forged-header JWT
+  attacks (alg=none, cross-family HS↔EdDSA confusion, non-string/omitted
+  alg, broken structure), hostile vary-header cache-key collisions, encoded
+  path traversal through the routed static path (with a positive control so
+  the guard cannot pass vacuously), request `Content-Encoding` smuggling
+  bounds, template autoescape opt-out semantics, and a wire-level
+  `security-wire.test.ts` against the compiled matrix server: security
+  headers on 404/500, `x-request-id` echo/uniqueness/replacement over the
+  socket, session-tamper rejection, oversize multipart 413, and SSE
+  never-compressed. The matrix fixture now wires `requestId()` like the
+  scaffold does. A snapshot file (`knowledge-markdown`) is deleted; no
+  pinning-test paths moved, so `docs/ai/maintaining.md` rows stay valid (one
+  stale pointer — the 304/412 conditional suite — was corrected to
+  `native.test.ts`).
 
 - **Developer experience pass: the dev loop stops fighting itself.**
   `ignex dev` no longer restarts the server on changes that cannot affect the

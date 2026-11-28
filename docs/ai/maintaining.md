@@ -16,12 +16,17 @@ of truth.
 | Template renders `&lt;b&gt;` where raw HTML used to appear | Template auto-escape is ON by default (both engines, minijinja table) — use `\| safe` for trusted markup or `{ autoescape: false }` per renderer | `packages/native/test/template-autoescape.test.ts`; native↔fallback parity: `bun run verify:native:template` |
 | 503 `x-ignex-reason: handler-timeout` | Opt-in per-handler wall-clock cap (`handlerTimeoutMs`), interpreted (`lifecycle/handler-timeout.ts`) and AOT (`__raceHandler`) | `packages/core/test/handler-timeout.test.ts` + `packages/compiler/test/handler-timeout-emission.test.ts` |
 | CSRF 403 `origin validation failed` | Default same-origin Origin/Referer enforcement — allowlist extra origins via `origin: [...]`, disable with `origin: false` | `packages/core/test/csrf-origin.test.ts` |
+| WS upgrade 403 `WebSocket origin validation failed` | Cross-origin upgrade guard (`packages/core/src/http/ws.ts`, `denyWSUpgrade` — same-origin presented Origin enforced, header-less allowed by default; `allowMissingOrigin: false` for strict) | `packages/core/test/ws-origin.test.ts` |
+| `[ignex] security advisory: readiness failure DETAILS` | `healthProbe({ detailToken })` gates failing-check error bodies behind a bearer token (`packages/core/src/plugins/health.ts`) | `packages/core/test/health-detail-gate.test.ts` |
+| 415 `UNSUPPORTED_MEDIA_TYPE` on a route | Route `consumes` allowlist — media-type confusion rejected before the handler (`packages/core/src/http/route.ts` `consumesAllowlistGuard`) | `packages/core/test/consumes-415.test.ts` |
+| OIDC sign-in failure envelope (`OIDC_STATE_INVALID` / `OIDC_TOKEN_REJECTED` / `OIDC_TOKEN_INVALID`) | `packages/core/src/plugins/oidc.ts` (authorization-code + PKCE; ID-token verify seam = `verifyIdToken`) | `packages/core/test/oidc.test.ts` |
+| JSON audit event lines / `[ignex] audit sink failed` | Security-audit spine (`packages/core/src/security/audit.ts` — `emitSecurityEvent` at every halt point, `securityAudit()` plugin installs the sink) | `packages/core/test/audit.test.ts` |
 | `[ignex] security advisory:` at boot | Production boot advisories (`lifecycle/advisories.ts`) — fix the shape or set `IGNEX_SILENCE_ADVISORIES=1` | `packages/core/test/security-advisories.test.ts` |
 | `[ignex] config: invalid number value for …` | Config coercion warnings (availability-first fallback retained) | `packages/core/test/config-coercion-warning.test.ts` |
 | `call-failed → ingress.handle` / "native ingress returned 0" | `packages/native/src/ingress/factory.ts` fault path | `packages/native/test/ingress-binding.test.ts` (fail-closed subprocess) |
 | 429 `rate_limited` body | `packages/native/src/ingress/terminal.ts` + `ingress/errors.ts` | rate-limit tests; `retry_after_ms` inline |
 | `U32_MAX` "rate limiting disabled" | `packages/native/src/ingress/constants.ts` | `packages/native/test/ingress-stages.test.ts` parity tests |
-| 304/412 conditional oddities | `packages/native/src/http/conditional.ts` ↔ `packages/core/src/http/conditional.ts` | `packages/native/test/http-property.test.ts` conditional suite |
+| 304/412 conditional oddities | `packages/native/src/http/conditional.ts` ↔ `packages/core/src/http/conditional.ts` | `packages/native/test/native.test.ts` "conditional requests" suite |
 | C-ABI garbage value in a header match | D-003 `(ptr,len)` gotcha | `scripts/verify-native-ffi.ts` + `packages/native/test/wire-hardening.test.ts` |
 | `IGNEX_NATIVE=off` behavior mismatch | any native surface | `smoke:fallback`, `packages/native/test/selection.test.ts` |
 | SIGILL v3 guard trip | `packages/native/src/loader/` (v3 CPU-detect in `paths.ts`) | `scripts/check-native-surface.ts` |

@@ -8,6 +8,7 @@
 import type { IgnexContext } from "../http/context";
 import { continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { MaybePromise } from "../types";
+import { emitSecurityEvent } from "./audit";
 import { createJwt, type JwtServiceOptions } from "./crypto";
 
 /** Key under which the resolved user is stored on `ctx.state`. */
@@ -66,7 +67,10 @@ const finishAuthFlow = <T>(
   required: boolean,
 ): ReturnType<HookFn> => {
   if (user == null) {
-    if (required) return haltHook(unauthorized());
+    if (required) {
+      emitSecurityEvent("auth_failure", ctx, "no authenticated subject");
+      return haltHook(unauthorized());
+    }
     return continueHook(ctx);
   }
   setUser(ctx, user);
@@ -126,7 +130,10 @@ const finishSchemeAuth = <T>(
   user: T | null,
   challenge: string | undefined,
 ): ReturnType<HookFn> => {
-  if (user == null) return haltHook(unauthorized(challenge));
+  if (user == null) {
+    emitSecurityEvent("auth_failure", ctx, `${challenge ?? "auth"} verification failed`);
+    return haltHook(unauthorized(challenge));
+  }
   setUser(ctx, user);
   return continueHook(ctx);
 };

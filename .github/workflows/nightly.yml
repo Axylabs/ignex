@@ -78,6 +78,60 @@ jobs:
       - name: Native suite (real addon)
         run: bun run test:native:real
 
+  # REGISTRY-copy differential: the job above builds castrum FROM SOURCE at the
+  # pinned ref; this lane exercises what production installs actually get — the
+  # npm REGISTRY copy that `bun install` places at
+  # `packages/native/node_modules/@ignex/castrum` (a plain install pulls the
+  # `@ignex/castrum` optionalDependency with its prebuilt per-platform .node
+  # binaries; no native-prep, no IGNEX_NATIVE_PATH, so the loader's first
+  # resolution step finds it exactly as users' installs do). A drift between
+  # the pinned source build and the published package (stale tarball, missing
+  # platform binary, renamed export) passes the source lane but fails HERE.
+  # Currently NON-BLOCKING (`continue-on-error`) — the macOS/Bun-segfault
+  # parity lane is known-flaky and this lane shares its failure modes — but
+  # failures stay visible as a nightly signal; flip to blocking once the flake
+  # is fixed. Do NOT remove the lane.
+  native-registry-parity:
+    name: Native parity (registry addon, plain install)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Checkout ignex
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # `bun install --frozen-lockfile` (inside ci-setup) is the whole point:
+      # it resolves `@ignex/castrum` from the REGISTRY into
+      # `packages/native/node_modules/@ignex/castrum`, which the
+      # `@ignex/native` loader resolves first (`import "@ignex/castrum"` /
+      # `import "@ignex/castrum/native"` in loader/init.ts + loader/native.ts).
+      - name: Set up Bun, git identity & deps
+        uses: ./.github/actions/ci-setup
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # Fail loudly (in the log, not silently-as-fallback) when the registry
+      # copy is missing or shipped without this platform's prebuilt binary —
+      # every downstream step would otherwise report opaque loader fallbacks.
+      - name: Assert registry addon + linux-x64 binary present
+        run: |
+          test -f packages/native/node_modules/@ignex/castrum/package.json
+          test -f packages/native/node_modules/@ignex/castrum/castrum.linux-x64-gnu.node
+          echo "registry @ignex/castrum copy present with linux-x64-gnu prebuild"
+
+      # NO native-prep step here — IGNEX_NATIVE_PATH must stay unset so the
+      # loader resolves the registry copy, not a source build.
+      - name: C-ABI scalar parity (registry addon)
+        run: bun run verify:native:ffi
+
+      - name: Per-route native stack parity (registry addon)
+        run: bun run verify:native:route
+
+      - name: Native suite (real addon, registry copy)
+        run: bun run test:native:real
+
   malformed-input-fuzz:
     name: Malformed-input fuzz (JS side)
     runs-on: ubuntu-24.04
