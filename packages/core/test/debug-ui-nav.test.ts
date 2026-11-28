@@ -55,23 +55,23 @@ describe("navGroups", () => {
       "Integrations",
       "Reference",
     ]);
-    expect(groups[0]!.items.map((i) => i.id)).toEqual(["overview"]);
-    expect(groups[1]!.items.map((i) => i.id)).toEqual([
+    expect(groups[0]?.items.map((i) => i.id)).toEqual(["overview"]);
+    expect(groups[1]?.items.map((i) => i.id)).toEqual([
       "requests",
       "errors",
       "logs",
       "history",
       "routes",
     ]);
-    expect(groups[2]!.items.map((i) => i.id)).toEqual([
+    expect(groups[2]?.items.map((i) => i.id)).toEqual([
       "metrics",
       "system",
       "diagnostics",
       "state",
       "jobs",
     ]);
-    expect(groups[3]!.items.map((i) => i.id)).toEqual(["events", "clients"]);
-    expect(groups[4]!.items.map((i) => i.id)).toEqual(["kt", "docs", "ai"]);
+    expect(groups[3]?.items.map((i) => i.id)).toEqual(["events", "clients"]);
+    expect(groups[4]?.items.map((i) => i.id)).toEqual(["kt", "docs", "ai"]);
 
     const grouped = groups.flatMap((g) => g.items.map((i) => i.id));
     expect(grouped).toHaveLength(ids.length);

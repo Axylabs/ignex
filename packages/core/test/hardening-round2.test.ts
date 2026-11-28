@@ -87,7 +87,7 @@ describe("csrf bindSession re-mint repair", () => {
     // 2. The visitor logs in; the session cookie now exists. The unbound
     //    token can never verify against session-derived keys: 403…
     const loginPost = ctx(post());
-    loginPost.cookie["sid"]?.update({ value: "sess-1" });
+    loginPost.cookie.sid?.update({ value: "sess-1" });
     loginPost.cookie["csrf-token"]?.update({ value: unbound });
     const rejected = await guard(loginPost);
     expect(rejected.ok).toBe(false);
@@ -98,7 +98,7 @@ describe("csrf bindSession re-mint repair", () => {
 
     // 3. The next safe request mints a session-BOUND token…
     const reGet = ctx(new Request("http://localhost:3000/"));
-    reGet.cookie["sid"]?.update({ value: "sess-1" });
+    reGet.cookie.sid?.update({ value: "sess-1" });
     await guard(reGet);
     const bound = reGet.cookie["csrf-token"]?.value ?? "";
     expect(bound).not.toBe("");
@@ -106,7 +106,7 @@ describe("csrf bindSession re-mint repair", () => {
 
     //    …which now verifies on a state-changing request. No more brick.
     const okPost = ctx(post());
-    okPost.cookie["sid"]?.update({ value: "sess-1" });
+    okPost.cookie.sid?.update({ value: "sess-1" });
     okPost.cookie["csrf-token"]?.update({ value: bound });
     okPost.req.headers.set("x-csrf-token", bound);
     const accepted = await guard(okPost);

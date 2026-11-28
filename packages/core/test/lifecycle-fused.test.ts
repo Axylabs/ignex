@@ -34,8 +34,8 @@ describe("buildFusedChains", () => {
     const { preParse } = buildFusedChains([scoped, dev]);
     expect(preParse).toHaveLength(1);
     expect(preParse[0]).not.toBe(scoped.onRequest); // wrapped
-    expect(preParse[0]!(ctx({ path: "/admin" }))).toBeUndefined();
-    expect(preParse[0]!(ctx({ path: "/other" }))).toBeUndefined();
+    expect(preParse[0]?.(ctx({ path: "/admin" }))).toBeUndefined();
+    expect(preParse[0]?.(ctx({ path: "/other" }))).toBeUndefined();
   });
 });
 

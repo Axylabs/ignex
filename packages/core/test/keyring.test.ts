@@ -110,15 +110,16 @@ describe("session rotation", () => {
   it("session seals open across the ring (no forced logout on rotation)", async () => {
     const ring = ["current-session-secret-0123456789", "previous-session-secret-0123456"];
     const rotated = createSessionManager({ secret: ring, ttlSeconds: 3600 });
-    const legacy = createSessionManager({ secret: ring[1]!, ttlSeconds: 3600 });
+    const legacy = createSessionManager({ secret: ring[1] ?? "", ttlSeconds: 3600 });
     // A session created before the rotation (sealed by the old manager) opens
     // on the rotated manager through the same cookie jar.
     const c1 = makeCtx();
     const created = await legacy.middleware({ createIfMissing: true })(c1);
     expect(created.ok).toBe(true);
     const s1 = await getSession(c1);
-    s1!.data.uid = "u1";
-    await s1!.save();
+    expect(s1).toBeDefined();
+    if (s1) s1.data.uid = "u1";
+    await s1?.save();
     const raw = c1.cookie.sid?.value;
     expect(raw).toMatch(/\./);
 
@@ -131,8 +132,9 @@ describe("session rotation", () => {
     const c3 = makeCtx();
     await rotated.middleware({ createIfMissing: true })(c3);
     const s3 = await getSession(c3);
-    s3!.data.uid = "u2";
-    await s3!.save();
+    expect(s3).toBeDefined();
+    if (s3) s3.data.uid = "u2";
+    await s3?.save();
     const c4 = makeCtx(`sid=${c3.cookie.sid?.value}`);
     await rotated.middleware()(c4);
     expect((await getSession(c4))?.data.uid).toBe("u2");
