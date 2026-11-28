@@ -90,6 +90,11 @@ describe("validateCiTarget / validateDeployDir / validateAppDir", () => {
     expect(validateAppDir("/srv/app")).toBe("/srv/app");
     expect(() => validateAppDir("~/app")).toThrow(); // unit/deploy scripts want absolute
     expect(() => validateAppDir('/srv "$(reboot)"')).toThrow();
+    // Generation may run on Windows: drive-letter absolutes are accepted and
+    // normalized to forward slashes for the emitted Linux scripts.
+    expect(validateAppDir("C:\\Users\\ops\\app")).toBe("C:/Users/ops/app");
+    expect(validateAppDir("D:/srv/app")).toBe("D:/srv/app");
+    expect(() => validateAppDir("C:relativepath")).toThrow(); // not absolute
   });
 });
 

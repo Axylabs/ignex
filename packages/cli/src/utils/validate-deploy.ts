@@ -100,12 +100,19 @@ export const validateDeployDir = (dir: string): string => {
   return dir;
 };
 
-/** Absolute app directory the unit/deploy scripts cd into. */
+/**
+ * Absolute app directory the unit/deploy scripts cd into. Generation may run
+ * on Windows: a drive-letter absolute (`C:\Users\app`) is accepted and
+ * normalized to forward slashes so the emitted Linux scripts get one shape.
+ */
 export const validateAppDir = (dir: string): string => {
-  if (!/^\/[A-Za-z0-9._/@:-]*$/.test(dir)) {
-    fail("app directory", dir, "expected an absolute path; no quotes, spaces or `$` expansions");
-  }
-  return dir;
+  if (/^\/[A-Za-z0-9._/@:-]*$/.test(dir)) return dir;
+  if (/^[A-Za-z]:[\\/][A-Za-z0-9._/@:\\-]*$/.test(dir)) return dir.replaceAll("\\", "/");
+  return fail(
+    "app directory",
+    dir,
+    "expected an absolute path; no quotes, spaces or `$` expansions",
+  );
 };
 
 /** Filesystem path of the bun binary interpolated into scripts. */
