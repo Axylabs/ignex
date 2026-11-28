@@ -20,6 +20,7 @@
 
 import { compileValidator, ValidationError, validateAsync, validateOrThrow } from "@ignex/core";
 import { createSchemaValidator, useNative } from "@ignex/native";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 
 const enc = new TextEncoder();
@@ -146,5 +147,36 @@ describe("compileValidator caching", () => {
     const v2 = compileValidator(SAFE_SCHEMA);
     expect(v1).toBe(v2);
     expect(v1(VALID)).toBe(VALID);
+  });
+});
+
+describe("third-party schema-library interop (TypeBox)", () => {
+  // A TypeBox schema must validate through the runtime schema engine exactly
+  // like the equivalent plain draft-07 document (the workspace's available
+  // standard-schema library; maps Elysia's zod/valibot/arktype parity).
+  const tb = Type.Object(
+    {
+      id: Type.Number(),
+      name: Type.String(),
+      tags: Type.Optional(Type.Array(Type.String())),
+    },
+    { additionalProperties: false },
+  );
+
+  it("accepts a valid TypeBox-shaped doc", () => {
+    expect(validateOrThrow(tb, { id: 1, name: "a", tags: ["x"] })).toHaveProperty("name");
+  });
+
+  it("rejects an invalid TypeBox-shaped doc with 422", () => {
+    try {
+      validateOrThrow(tb, { id: "not-a-number", name: "a" });
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect((err as { status: number }).status).toBe(422);
+    }
+  });
+
+  it("strips undeclared properties (additionalProperties: false)", () => {
+    expect(validateOrThrow(tb, { id: 1, name: "a", extra: true })).not.toHaveProperty("extra");
   });
 });

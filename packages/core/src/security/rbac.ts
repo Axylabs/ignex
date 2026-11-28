@@ -14,6 +14,7 @@
 import type { IgnexContext } from "../http/context";
 import { composeHooks, continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { MaybePromise } from "../types";
+import { emitSecurityEvent } from "./audit";
 import { type AuthUser, forbidden, getUser, unauthorized } from "./auth";
 
 /** `ctx.state` key holding the normalized role list (set by the rbac plugin). */
@@ -66,8 +67,19 @@ const finishGuard = (
   user: AuthUser | null,
   authorize: (user: AuthUser, ctx: IgnexContext) => boolean,
 ): ReturnType<HookFn> => {
-  if (user == null) return haltHook(unauthorized());
-  return authorize(user, ctx) ? continueHook(ctx) : haltHook(forbidden());
+  if (user == null) {
+    emitSecurityEvent("auth_failure", ctx, "rbac guard reached without a subject");
+    return haltHook(unauthorized());
+  }
+  if (authorize(user, ctx)) return continueHook(ctx);
+  emitSecurityEvent("authz_denied", ctx, "rbac guard denied", subjectOf(user));
+  return haltHook(forbidden());
+};
+
+/** The `sub` claim of an authenticated subject, when string-typed. */
+const subjectOf = (user: AuthUser | null): string | null => {
+  const sub = (user as { sub?: unknown } | null)?.sub;
+  return typeof sub === "string" && sub.length > 0 ? sub : null;
 };
 
 /**
@@ -82,8 +94,13 @@ export const requireAuthenticated: HookFn = guard(() => true);
  * and namespace wildcards on EITHER side (`users:*` requirement matches a
  * `users:read` grant, and a `users:*` grant satisfies a `users:read`
  * requirement). Requirement is first, grant second.
+ *
+ * Empty strings never match (fail-closed): `can("")` must not be satisfied
+ * by an empty permission claim, and no wildcard/star prefix is recognized —
+ * `users:rea*` is an exact string, not a prefix pattern.
  */
 export const permissionMatches = (requirement: string, grant: string): boolean => {
+  if (requirement.length === 0 || grant.length === 0) return false;
   if (requirement === "*" || grant === "*") return true;
   if (requirement.endsWith(":*")) {
     // Requirement is a namespace umbrella: grant must sit in that namespace.

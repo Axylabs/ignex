@@ -65,18 +65,8 @@ describe("security matrix (compiled server)", () => {
     expect(await jsonBody(ok)).toEqual({ secure: true });
   });
 
-  it("sets and persists a session cookie", async () => {
-    const first = await client.get("/session");
-    expect(first.status).toBe(200);
-    const setCookie = first.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain("sid=");
-
-    const cookie = setCookie.split(";")[0] ?? "";
-    const second = await client.get("/session", { headers: { cookie } });
-    expect(second.status).toBe(200);
-    const body = (await jsonBody(second)) as { visits?: number };
-    expect(body.visits).toBeGreaterThan(1);
-  });
+  // Session cookie mint + persistence is journey-tested in
+  // user-journeys.test.ts (and tamper behavior in security-wire.test.ts).
 
   it("compresses a large JSON response with gzip", async () => {
     const res = await client.get("/large", { headers: { "accept-encoding": "gzip" } });

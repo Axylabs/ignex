@@ -55,19 +55,6 @@ afterAll(() => {
 
 const STRONG = "a-strong-session-secret-123456";
 
-let savedNodeEnv: string | undefined;
-const withNodeEnv = <T>(env: string | undefined, fn: () => T): T => {
-  savedNodeEnv = process.env.NODE_ENV;
-  if (env === undefined) delete process.env.NODE_ENV;
-  else process.env.NODE_ENV = env;
-  try {
-    return fn();
-  } finally {
-    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
-    else process.env.NODE_ENV = savedNodeEnv;
-  }
-};
-
 const ctxFor = (req: Request): IgnexContext => createContext(req, {}, {});
 
 const postReq = (body: BodyInit | null, headers: Record<string, string> = {}): Request =>
@@ -165,45 +152,8 @@ describe("session rotate (fixation defense)", () => {
 
 // ── secret strength guard — env independence ────────────────────────────
 
-describe("secret strength guard (env-independent)", () => {
-  it("rejects weak secrets when NODE_ENV is UNSET (staging shape)", () => {
-    expect(() => withNodeEnv(undefined, () => createSessionManager({ secret: "short" }))).toThrow(
-      /16 characters/,
-    );
-  });
-
-  it("rejects known dev defaults outside explicit local development", () => {
-    expect(() =>
-      withNodeEnv(undefined, () => createSessionManager({ secret: "dev-secret-change-me" })),
-    ).toThrow(/dev default/);
-    expect(() =>
-      withNodeEnv("production", () => createSessionManager({ secret: "dev-secret-change-me" })),
-    ).toThrow(/dev default/);
-  });
-
-  it("stays lenient in explicit local development", () => {
-    expect(() =>
-      withNodeEnv("development", () => createSessionManager({ secret: "super-secret" })),
-    ).not.toThrow();
-    expect(() =>
-      withNodeEnv("test", () => createSessionManager({ secret: "s3cret" })),
-    ).not.toThrow();
-  });
-
-  it("IGNEX_ALLOW_WEAK_SECRET=1 bypasses with a loud warning", () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      process.env.IGNEX_ALLOW_WEAK_SECRET = "1";
-      expect(() =>
-        withNodeEnv(undefined, () => createSessionManager({ secret: "short" })),
-      ).not.toThrow();
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("weak secret"));
-    } finally {
-      delete process.env.IGNEX_ALLOW_WEAK_SECRET;
-      warn.mockRestore();
-    }
-  });
-});
+// The secret-strength gate matrix (env-independence, dev defaults, bypass)
+// lives in secret-gates.test.ts; not repeated here.
 
 // ── chunked body bounds on the interpreted path ─────────────────────────
 

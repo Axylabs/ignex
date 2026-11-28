@@ -13,11 +13,15 @@ import {
   createI18n,
   type IgnexPlugin,
   rateLimit,
+  requestId,
   security,
   session,
 } from "@ignex/core";
 
 export const plugins: IgnexPlugin[] = [
+  // Echoes/trusts a valid inbound x-request-id (the scaffold default) so the
+  // security-wire suite can pin end-to-end correlation on the compiled path.
+  requestId(),
   cors({ origin: "*" }),
   compression(),
   security(),

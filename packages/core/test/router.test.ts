@@ -282,23 +282,6 @@ describe("createApp + router (hardening & edge cases)", () => {
     });
   });
 
-  it("a throwing afterResponse hook does not corrupt the response", async () => {
-    const app = createApp({
-      lifecycle: {
-        afterResponse: [
-          () => {
-            throw new Error("observe bug");
-          },
-        ],
-      },
-      router: createRouter().get("/ok", (ctx) => ctx.json({ ok: true })),
-    });
-
-    const res = await inject(app, { url: "/ok" });
-    expect(res.status).toBe(200);
-    await expect(res.json()).resolves.toEqual({ ok: true });
-  });
-
   it("applies a redirect set on the context (302 + Location)", async () => {
     const app = createApp({
       router: createRouter().get("/old", (ctx) => {

@@ -483,18 +483,8 @@ describe("nativePreflight", () => {
     expect(await plugin.onRequest?.(ctx)).toBe(ctx);
   });
 
-  it("fails closed without the Rust addon when rate limiting is configured", async () => {
-    const app = createApp({
-      plugins: [nativePreflight({ options: { rateLimit: { limit: 5, windowMs: 60_000 } } })],
-      handler: () => new Response("ok"),
-    });
-    const res = await app.handler(req("/"));
-    if (isNativeAvailable()) {
-      expect(res.status).toBe(200);
-    } else {
-      expect(res.status).toBe(503);
-    }
-  });
+  // Fail-closed without native is pinned (subprocess-proven) by
+  // native-preflight-fail-closed.test.ts; not repeated conditionally here.
 
   // ── Native e2e (real addon). Fallback runs must fail closed rather than
   // silently dropping configured enforcement. With the addon these prove the

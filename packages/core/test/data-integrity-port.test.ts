@@ -74,20 +74,8 @@ describe("deep nesting and hostile inputs", () => {
     expect([200, 400]).toContain(res.status);
   });
 
-  it("rejects a malformed JSON body with 400, not a hang or 500", async () => {
-    const res = await inject(
-      app(async (ctx) => ctx.json({ parsed: await ctx.body.json() })),
-      {
-        method: "POST",
-        url: "/",
-        headers: { "content-type": "application/json" },
-        body: '{"unclosed": ',
-      },
-    );
-
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toMatchObject({ code: "BODY_PARSE_ERROR" });
-  });
+  // Malformed-JSON → 400 and the content-length 413 pre-check are pinned by
+  // body.test.ts / read-body-bounded.test.ts; not repeated here.
 
   it("duplicate content-type headers still parse the body deterministically", async () => {
     const res = await inject(
@@ -115,17 +103,6 @@ describe("body size guards", () => {
       body: JSON.stringify({ a: "x".repeat(10_000) }),
     });
     const body = createLazyBody(req, { maxJsonBytes: 1000 });
-
-    await expect(body.json()).rejects.toMatchObject({ status: 413 });
-  });
-
-  it("rejects an oversized body via the content-length pre-check", async () => {
-    const req = new Request("http://x/", {
-      method: "POST",
-      headers: { "content-type": "application/json", "content-length": "5000" },
-      body: "{}",
-    });
-    const body = createLazyBody(req, { maxJsonBytes: 100 });
 
     await expect(body.json()).rejects.toMatchObject({ status: 413 });
   });

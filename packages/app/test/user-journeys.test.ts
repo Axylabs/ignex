@@ -292,10 +292,8 @@ describe.runIf(CAN_BOOT)("user journeys (compiled server)", () => {
       expect(new Uint8Array(await range.arrayBuffer())).toEqual(bytes.slice(0, 5));
     });
 
-    it("rejects an upload with no file part", async () => {
-      const res = await fetch(`${base}/upload`, { method: "POST", body: new FormData() });
-      expect(res.status).toBe(400);
-    });
+    // The no-file 400 is pinned by request-body.test.ts (request-body edges
+    // live there); this suite keeps the byte-identical round-trip journey.
   });
 
   describe("request-validation journey", () => {

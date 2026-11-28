@@ -337,3 +337,54 @@ describe("route DSL: before/after declared in the schema object", () => {
     expect(await res.text()).toBe("denied");
   });
 });
+
+/**
+ * Malformed wildcard grants must never widen access. A claim parser bug or a
+ * lenient `startsWith` here silently turns a narrow permission into a
+ * namespace umbrella — the failure mode is a silent privilege grant, so the
+ * negative directions are pinned as explicitly as the positive ones.
+ */
+describe("malformed wildcard grants do not widen access", () => {
+  it("treats a trailing-star grant as an exact string, not a prefix", () => {
+    // `users:rea*` must NOT behave like `users:rea` + anything.
+    expect(permissionMatches("users:read", "users:rea*")).toBe(false);
+    expect(permissionMatches("users:readAll", "users:rea*")).toBe(false);
+    // Requirement side too: a route cannot declare a prefix-wildcard.
+    expect(permissionMatches("users:rea*", "users:read")).toBe(false);
+  });
+
+  it("treats a leading/inner star as an exact string", () => {
+    expect(permissionMatches("users:read", "*sers:read")).toBe(false);
+    expect(permissionMatches("users:read", "users:*ead")).toBe(false);
+    expect(permissionMatches("*sers:read", "users:read")).toBe(false);
+  });
+
+  it("keeps namespace umbrellas from bleeding into sibling namespaces", () => {
+    // `users:*` covers the users: namespace only — not usersx:, not user:.
+    expect(permissionMatches("usersx:read", "users:*")).toBe(false);
+    expect(permissionMatches("user:read", "users:*")).toBe(false);
+    expect(permissionMatches("users:read", "usersx:*")).toBe(false);
+    // And the umbrella grant satisfies the umbrella requirement.
+    expect(permissionMatches("users:*", "users:*")).toBe(true);
+  });
+
+  it("is case- and whitespace-sensitive (no silent normalization)", () => {
+    expect(permissionMatches("Users:read", "users:read")).toBe(false);
+    expect(permissionMatches("users:read", "Users:read")).toBe(false);
+    expect(permissionMatches("users:read", "users: read")).toBe(false);
+    expect(permissionMatches(" users:read", "users:read")).toBe(false);
+  });
+
+  it("never matches empty strings (an empty claim grants nothing)", () => {
+    expect(permissionMatches("", "")).toBe(false);
+    expect(permissionMatches("users:read", "")).toBe(false);
+    expect(permissionMatches("", "users:read")).toBe(false);
+  });
+
+  it("only the EXACT global wildcard grants everything", () => {
+    expect(permissionMatches("anything:atAll", "*")).toBe(true);
+    expect(permissionMatches("anything:atAll", " *")).toBe(false);
+    expect(permissionMatches("anything:atAll", "* ")).toBe(false);
+    expect(permissionMatches("anything:atAll", "**")).toBe(false);
+  });
+});

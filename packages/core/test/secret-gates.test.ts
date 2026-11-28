@@ -24,6 +24,7 @@ import {
   createCsrf,
   createEd25519Jwt,
   createJwt,
+  createSessionManager,
   hasRole,
   parseCookieString,
   readRequestCookie,
@@ -112,6 +113,22 @@ describe("secret gate — Ed25519 private key", () => {
   });
 });
 
+describe("secret gate — session manager (the first-pass entry point)", () => {
+  it("rejects a short secret in the staging shape", () => {
+    unset(() => expect(() => createSessionManager({ secret: "s3cret" })).toThrow(/16 characters/));
+  });
+
+  it("rejects known dev defaults in production", () => {
+    withNodeEnv("production", () =>
+      expect(() => createSessionManager({ secret: "dev-secret-change-me" })).toThrow(/dev default/),
+    );
+  });
+
+  it("stays lenient in explicit local development", () => {
+    dev(() => expect(() => createSessionManager({ secret: "super-secret" })).not.toThrow());
+  });
+});
+
 describe("secret gate — cookie signer / CSRF / AEAD", () => {
   it("createCookieSigner rejects a weak secret in the staging shape", () => {
     unset(() => expect(() => createCookieSigner("dev-secret-change-me")).toThrow(/dev default/));
@@ -190,8 +207,8 @@ describe("RBAC zero-argument guards fail closed", () => {
 describe("readRequestCookie parity with the parser", () => {
   it("bare-token parts decode to an empty value (cookiePairs parity)", () => {
     const header = "foo; sid=abc";
-    expect(readRequestCookie(header, "foo")).toBe(parseCookieString(header)["foo"]);
-    expect(parseCookieString(header)["foo"]).toBe("");
+    expect(readRequestCookie(header, "foo")).toBe(parseCookieString(header).foo);
+    expect(parseCookieString(header).foo).toBe("");
   });
 
   it("last value still wins and quoting still unwraps", () => {
