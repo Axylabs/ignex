@@ -394,12 +394,13 @@ export const createNovaEventsHandler =
     }
     const direction = ctx.url.searchParams.get("direction") ?? undefined;
     const name = ctx.url.searchParams.get("name") ?? undefined;
-    const doc = handle.getEventTrace({
-      limit: clampLimit(numberParam(ctx, "limit"), 100, 500),
-      ...(direction !== undefined ? { direction } : {}),
-      ...(name !== undefined ? { name } : {}),
-    }) as Record<string, unknown>;
-    return json(doc);
+    return json(
+      handle.getEventTrace({
+        limit: clampLimit(numberParam(ctx, "limit"), 100, 500),
+        ...(direction !== undefined ? { direction } : {}),
+        ...(name !== undefined ? { name } : {}),
+      }),
+    );
   };
 
 /** `POST /api/nova/events/clear` — drop the nova trace ring rows. */

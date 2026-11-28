@@ -259,7 +259,9 @@ const flattenArgs = (args: unknown[]): string =>
  * @returns A restore function that puts the original console methods back.
  */
 export const captureConsole = (store: LogStore): (() => void) => {
-  const c = console as unknown as Record<string, ConsoleFn>;
+  // Duck-typed by contract: the restore map needs a writable index over the
+  // console methods; undefined members are skipped by the typeof guard below.
+  const c = console as unknown as Record<string, ConsoleFn | undefined>;
   const original: Record<string, ConsoleFn> = {};
   let inside = false;
 

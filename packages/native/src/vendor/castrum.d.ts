@@ -20,7 +20,7 @@ export declare class TemplateRenderer {
    * `AutoEscape::Html` table); pass `{ autoescape: false }` to disable.
    */
   constructor(source: string, options?: { autoescape?: boolean } | null);
-  render(context: any): Uint8Array;
+  render(context: unknown): Uint8Array;
   /** Opaque handle for the C-ABI instance fast path (`castrum_template_render`). */
   innerPtr(): bigint;
 }
@@ -133,7 +133,7 @@ export declare function verifyCookie(signed: Uint8Array, secret: Uint8Array): Ui
 export declare function csrfToken(secret: Uint8Array): Uint8Array;
 export declare function csrfVerify(token: Uint8Array, secret: Uint8Array): boolean;
 export declare function jwtSign(
-  claims: any,
+  claims: unknown,
   secret: Uint8Array,
   ttlSeconds: number | null,
   nowSeconds: number,

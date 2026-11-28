@@ -28,6 +28,10 @@ import type { RedirectGuardOptions } from "../redirect-guard";
  */
 export interface IgnexServer {
   requestIP(req: Request): { address: string; family?: string; port?: number } | null;
+  /** The server's own origin (`Server.url`) — set by the served app runtime. */
+  url?: string;
+  /** Self-fetch (Bun `Server.fetch`) — the debug replay path uses it directly. */
+  fetch?(req: Request): Promise<Response>;
   /**
    * Upgrade an HTTP request to a WebSocket (Bun `Server.upgrade`). Optional
    * so non-Bun runtimes / the interpreted path degrade to `false` in

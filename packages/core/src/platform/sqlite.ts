@@ -25,7 +25,7 @@ export const loadBunSqlite = async (): Promise<
     const mod = (await import("bun:sqlite")) as { Database?: unknown };
     const Database = mod.Database;
     if (typeof Database !== "function") return null;
-    return Database as unknown as new (
+    return Database as new (
       path: string,
     ) => BunSqliteDatabase;
   } catch {

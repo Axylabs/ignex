@@ -119,7 +119,7 @@ function toErrorRecord(
   for (const e of errors ?? []) {
     const path =
       e.instancePath?.replace(/^\//, "").replace(/\//g, ".") ||
-      (e.params as any)?.missingProperty ||
+      (e.params as { missingProperty?: string } | undefined)?.missingProperty ||
       on;
 
     out[path] ??= [];

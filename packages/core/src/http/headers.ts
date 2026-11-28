@@ -32,8 +32,7 @@ type IgnexHeadersInit =
   | Record<string, string | undefined>
   | Array<[string, string | undefined]>;
 
-const asResponseHeaders = (headers: Headers): ResponseHeadersInit =>
-  headers as unknown as ResponseHeadersInit;
+const asResponseHeaders = (headers: Headers): ResponseHeadersInit => headers;
 
 /** Merge a base header record with any supported init shape (Headers / array / object). */
 export const mergeHeaders = (

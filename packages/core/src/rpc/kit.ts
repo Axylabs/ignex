@@ -150,6 +150,17 @@ export const createRpcKit = (
   /** Flush the pending manifest write immediately (tests/shutdown). */
   flushManifest: () => void;
 } => {
+  /** Structural view of nova's events hub (optional peer without d.ts). */
+  interface NovaEventsHub {
+    on: (name: string, handler: (payload: unknown, ctx: unknown) => Promise<void>) => unknown;
+  }
+
+  /** Structural view of the hub context nova passes to event handlers. */
+  interface NovaHubContext {
+    client?: { userId?: string };
+    emitToUser: (userId: string, name: string, payload: unknown) => void;
+  }
+
   const registry = new Map<string, CompiledMethod>();
   let dispatcherBound = false;
   let manifestTimer: ReturnType<typeof setTimeout> | null = null;
@@ -178,7 +189,7 @@ export const createRpcKit = (
       writeManifestNow();
     }, MANIFEST_DEBOUNCE_MS);
     // Never hold the process open for a debounced artifact write.
-    (manifestTimer as unknown as { unref?: () => void }).unref?.();
+    manifestTimer.unref?.();
   };
 
   const kit = {
@@ -231,20 +242,17 @@ export const createRpcKit = (
     async registerDispatcher(): Promise<void> {
       if (dispatcherBound) return;
       dispatcherBound = true;
-      // Loose structural view of nova's strongly-generic `on` — the kit only
-      // ever binds the fixed "rpc.request" channel.
-      const events = (await import("@ignex/nova/events")) as unknown as {
-        on: (name: string, handler: (payload: unknown, ctx: unknown) => Promise<void>) => unknown;
-      };
+      // Loose structural views of nova's strongly-generic surfaces (optional
+      // peer without d.ts) — the kit only ever binds "rpc.request" and only
+      // emits via emitToUser.
+      const events = (await import("@ignex/nova/events")) as unknown as NovaEventsHub;
       events.on("rpc.request", async (rawPayload: unknown, hubCtx: unknown) => {
         const req = rawPayload as { id?: unknown; method?: unknown; payload?: unknown };
-        const ctx = hubCtx as unknown as {
-          client?: { userId?: string };
-          emitToUser: (userId: string, name: string, payload: unknown) => void;
-        };
+        const ctx = hubCtx as NovaHubContext;
         const userId = ctx.client?.userId;
         const reply = (envelope: ReplyEnvelope): void => {
           if (!userId) return;
+          if (typeof ctx.emitToUser !== "function") return;
           ctx.emitToUser(userId, "rpc.response", envelope);
         };
 
