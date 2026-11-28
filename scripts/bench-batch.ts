@@ -49,7 +49,6 @@ import {
   validateUuidFallback,
   verifyCookieFallback,
 } from "../packages/native/src/index";
-import type { NativeAddon } from "../packages/native/src/loader";
 import {
   packBatch,
   readPairsPacked,
@@ -70,8 +69,10 @@ if (!native) {
   process.exit(2);
 }
 
-type RawAddon = NativeAddon & Record<string, (...args: any[]) => any>;
-const raw = native as RawAddon;
+// Typed by NativeAddon (castrum.d.ts declares every member used below) so a
+// typo'd addon member or a changed return type is a compile error, not a
+// bench measurement of the wrong function.
+const raw = native;
 
 const revision = (() => {
   try {

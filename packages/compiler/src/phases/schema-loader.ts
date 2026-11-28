@@ -18,9 +18,9 @@ import { convertSchemaDoc } from "./schema-convert";
 /** Cap for the module precompilation cache (FIFO) so long-lived dev servers don't grow unboundedly. */
 const MODULE_CACHE_MAX = 256;
 
-const moduleCache = new Map<string, unknown>();
+const moduleCache = new Map<string, LoadedRouteModule>();
 
-const cacheModule = (key: string, value: unknown): void => {
+const cacheModule = (key: string, value: LoadedRouteModule): void => {
   if (moduleCache.size >= MODULE_CACHE_MAX) {
     const oldest = moduleCache.keys().next().value;
     if (oldest !== undefined) moduleCache.delete(oldest);
@@ -45,7 +45,7 @@ export const loadRouteModule = async (
   absPath: string,
   diagnostics?: DiagnosticCollector,
   handlerExportName?: string,
-): Promise<any | undefined> => {
+): Promise<LoadedRouteModule | undefined> => {
   const key = `${absPath}#${contentHash(absPath)}#${handlerExportName ?? "default"}`;
 
   if (moduleCache.has(key)) {
@@ -54,7 +54,7 @@ export const loadRouteModule = async (
 
   try {
     const url = pathToFileURL(absPath).href;
-    const mod: any = await import(url);
+    const mod = (await import(url)) as LoadedRouteModule;
 
     // Named-export routes (`export const httpGet = get(...)`) attach their
     // schema to the exported handler via `attachSchema`; default-export routes
@@ -88,11 +88,27 @@ export const loadRouteModule = async (
 
 export { isStandardSchema, STATUS_KEY } from "./schema-marker";
 
-export const cloneSchema = (value: unknown): any => {
+/**
+ * Minimal shape of a loaded user route module — the boundary type for the
+ * dynamic `import()` of app code, which is genuinely untyped. Consumers
+ * narrow `handler` / `schema` at their own use site.
+ */
+export interface LoadedRouteModule {
+  default?: unknown;
+  schema?: unknown;
+  [exportName: string]: unknown;
+}
+
+/**
+ * Deep-clone a parsed JSON schema so precompilation can mutate a private copy.
+ * `structuredClone` preserves everything the JSON round-trip would drop; the
+ * JSON fallback is the escape hatch for schema-like objects with functions.
+ */
+export const cloneSchema = <T>(value: unknown): T => {
   try {
-    return structuredClone(value);
+    return structuredClone(value) as T;
   } catch {
-    return JSON.parse(JSON.stringify(value));
+    return JSON.parse(JSON.stringify(value)) as T;
   }
 };
 

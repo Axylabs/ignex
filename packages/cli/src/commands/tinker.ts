@@ -178,7 +178,7 @@ export async function runTinker(args: string[]): Promise<void> {
     useGlobal: false,
     ignoreUndefined: true,
   } as repl.ReplOptions & { await?: boolean });
-  (r as unknown as { await?: boolean }).await = true;
+  Object.assign(r, { await: true });
   r.context.db = ctx.db;
   r.context.service = ctx.service;
   r.context.env = ctx.env;

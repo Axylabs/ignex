@@ -21,10 +21,13 @@ const ROUTES_DIR = process.env.ROUTES_DIR || "./packages/app/src/routes";
 const OPENAPI_OUT = process.env.OPENAPI_OUT || "./packages/app/dist/openapi.json";
 const CLIENT_OUT = process.env.CLIENT_OUT || "./packages/app/src/client";
 
-async function loadRouteSchema(absPath: string) {
-  let mod: any;
+/** Minimal shape of a loaded route module — only the schema export is read. */
+type LoadedRouteModule = { schema?: unknown; default?: { schema?: unknown } };
+
+async function loadRouteSchema(absPath: string): Promise<Record<string, unknown> | undefined> {
+  let mod: LoadedRouteModule | undefined;
   try {
-    mod = await import(pathToFileURL(absPath).href);
+    mod = (await import(pathToFileURL(absPath).href)) as LoadedRouteModule;
   } catch (err) {
     // A route module that cannot be imported would SILENTLY vanish from the
     // spec (and thus the generated client) — fail loudly instead.
@@ -32,7 +35,7 @@ async function loadRouteSchema(absPath: string) {
     process.exit(1);
   }
 
-  return mod?.schema ?? mod?.default?.schema ?? undefined;
+  return (mod?.schema ?? mod?.default?.schema ?? undefined) as Record<string, unknown> | undefined;
 }
 
 async function main() {

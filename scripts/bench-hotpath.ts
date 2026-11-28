@@ -330,6 +330,9 @@ const syncHook3 = (ctx: unknown) => {
   (ctx as { set?: Record<string, unknown> }).set ??= {};
   return undefined;
 };
+// Deliberate minimal fakes: the ctx only covers the members these hooks touch
+// (set.headers / set.cookie) — a micro-benchmark cannot build the full
+// generated RequestContext, and the hooks under test never read the rest.
 const ctxLike = { set: { headers: {}, cookie: {} } } as unknown as Parameters<typeof runHooks>[1];
 const hookChain = [syncHook, syncHook3, syncHook] as unknown as Parameters<typeof runHooks>[0];
 

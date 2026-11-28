@@ -5,6 +5,18 @@
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import type {
+  DebugDiagnosticsArgs,
+  DebugEventPublishArgs,
+  DebugEventsArgs,
+  DebugHistoryArgs,
+  DebugLogsArgs,
+  DebugMetricsArgs,
+  DebugNovaEventsArgs,
+  DebugRequestDetailArgs,
+  DebugRequestsArgs,
+  DebugTargetArgs,
+} from "./debugger.js";
 import {
   runDebugClientsTool,
   runDebugDiagnosticsTool,
@@ -50,17 +62,19 @@ export const MCP_SERVER_VERSION = MCP_PKG_VERSION ?? "0.0.0";
 
 type TextContent = { type: "text"; text: string };
 type ToolResult = { content: TextContent[] };
-type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
 
 /**
- * Loose registrar — sidesteps tsc-7's "excessively deep" generic instantiation
- * on the SDK's `registerTool` with multi-field zod shapes. The SDK's actual
- * runtime registration still parses/validates args through the zod schema.
+ * Per-tool-typed registrar — sidesteps tsc-7's "excessively deep" generic
+ * instantiation on the SDK's `registerTool` with multi-field zod shapes while
+ * keeping each callback's `args` precisely typed: `A` is inferred from the
+ * callback's annotated parameter (the named arg types live next to the
+ * runners in `tools.ts` / `debugger.ts`). The SDK's actual runtime
+ * registration still parses/validates args through the zod schema.
  */
-type RegisterFn = (
+type RegisterFn = <A extends object>(
   name: string,
   config: { title?: string; description?: string; inputSchema?: unknown },
-  cb: ToolHandler,
+  cb: (args: A) => Promise<ToolResult> | ToolResult,
 ) => void;
 
 /** Build an McpServer with all Ignex tools registered. */
@@ -84,8 +98,8 @@ export const createMcpServer = (): McpServer => {
         minify: z.boolean().optional().describe("Enable minification (default: false)"),
       },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runBuildTool(args as unknown as BuildToolArgs) }],
+    async (args: BuildToolArgs) => ({
+      content: [{ type: "text", text: await runBuildTool(args) }],
     }),
   );
 
@@ -107,8 +121,8 @@ export const createMcpServer = (): McpServer => {
         force: z.boolean().optional().describe("Overwrite an existing route file"),
       },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runRouteTool(args as unknown as RouteToolArgs) }],
+    async (args: RouteToolArgs) => ({
+      content: [{ type: "text", text: await runRouteTool(args) }],
     }),
   );
 
@@ -120,8 +134,8 @@ export const createMcpServer = (): McpServer => {
         "Environment + config snapshot for the project root (runtime, versions, native status, config paths).",
       inputSchema: { root: z.string().optional().describe("Project root (default: cwd)") },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runInfoTool(args as unknown as RootToolArgs) }],
+    async (args: RootToolArgs) => ({
+      content: [{ type: "text", text: await runInfoTool(args) }],
     }),
   );
 
@@ -133,8 +147,8 @@ export const createMcpServer = (): McpServer => {
         "Enumerate the project's route files under src/routes (no build required) — path, method, and structure for the agent.",
       inputSchema: { root: z.string().optional().describe("Project root (default: cwd)") },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runListRoutesTool(args as unknown as RootToolArgs) }],
+    async (args: RootToolArgs) => ({
+      content: [{ type: "text", text: await runListRoutesTool(args) }],
     }),
   );
 
@@ -156,8 +170,8 @@ export const createMcpServer = (): McpServer => {
       description: "Build the project and return the generated openapi.json.",
       inputSchema: { root: z.string().optional().describe("Project root (default: cwd)") },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runOpenApiTool(args as unknown as RootToolArgs) }],
+    async (args: RootToolArgs) => ({
+      content: [{ type: "text", text: await runOpenApiTool(args) }],
     }),
   );
 
@@ -172,8 +186,8 @@ export const createMcpServer = (): McpServer => {
         port: z.number().optional().describe("Listen port passed via --port (default 3000)"),
       },
     },
-    async (args) => ({
-      content: [{ type: "text", text: await runDevTool(args as unknown as DevToolArgs) }],
+    async (args: DevToolArgs) => ({
+      content: [{ type: "text", text: await runDevTool(args) }],
     }),
   );
 
@@ -187,8 +201,8 @@ export const createMcpServer = (): McpServer => {
         pid: z.number().describe("The pid returned by the `dev` tool"),
       },
     },
-    async (args) => ({
-      content: [{ type: "text", text: runDevStopTool({ pid: (args as { pid: number }).pid }) }],
+    async (args: { pid: number }) => ({
+      content: [{ type: "text", text: runDevStopTool({ pid: args.pid }) }],
     }),
   );
 
@@ -212,13 +226,11 @@ export const createMcpServer = (): McpServer => {
         token: z.string().optional().describe("Debugbar token (default: $IGNEX_DEBUGBAR_TOKEN)"),
       },
     },
-    async (args) => ({
+    async (args: DebugTargetArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugSummaryTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugSummaryTool(args),
         },
       ],
     }),
@@ -240,13 +252,11 @@ export const createMcpServer = (): McpServer => {
         status: z.string().optional().describe("Status family: 2xx/3xx/4xx/5xx"),
       },
     },
-    async (args) => ({
+    async (args: DebugRequestsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugRequestsTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugRequestsTool(args),
         },
       ],
     }),
@@ -264,13 +274,11 @@ export const createMcpServer = (): McpServer => {
         id: z.string().describe("The trace id (from debug-summary or debug-requests)"),
       },
     },
-    async (args) => ({
+    async (args: DebugRequestDetailArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugRequestTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugRequestTool(args),
         },
       ],
     }),
@@ -288,13 +296,11 @@ export const createMcpServer = (): McpServer => {
         id: z.string().describe("The trace id to replay"),
       },
     },
-    async (args) => ({
+    async (args: DebugRequestDetailArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugReplayTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugReplayTool(args),
         },
       ],
     }),
@@ -313,13 +319,11 @@ export const createMcpServer = (): McpServer => {
         subject: z.string().optional().describe("Filter by NATS subject or nova event name"),
       },
     },
-    async (args) => ({
+    async (args: DebugEventsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugEventsTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugEventsTool(args),
         },
       ],
     }),
@@ -338,13 +342,11 @@ export const createMcpServer = (): McpServer => {
         payload: z.unknown().optional().describe("JSON payload to publish (default {})"),
       },
     },
-    async (args) => ({
+    async (args: DebugEventPublishArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugEventPublishTool(
-            args as unknown as Parameters<typeof runDebugEventPublishTool>[0],
-          ),
+          text: await runDebugEventPublishTool(args),
         },
       ],
     }),
@@ -370,13 +372,11 @@ export const createMcpServer = (): McpServer => {
         clear: z.boolean().optional().describe("Clear the retained trace rows instead of listing"),
       },
     },
-    async (args) => ({
+    async (args: DebugNovaEventsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugNovaEventsTool(
-            args as unknown as Parameters<typeof runDebugNovaEventsTool>[0],
-          ),
+          text: await runDebugNovaEventsTool(args),
         },
       ],
     }),
@@ -393,13 +393,11 @@ export const createMcpServer = (): McpServer => {
         token: z.string().optional().describe("Debugbar token (default: $IGNEX_DEBUGBAR_TOKEN)"),
       },
     },
-    async (args) => ({
+    async (args: DebugTargetArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugSystemTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugSystemTool(args),
         },
       ],
     }),
@@ -416,13 +414,11 @@ export const createMcpServer = (): McpServer => {
         token: z.string().optional().describe("Debugbar token (default: $IGNEX_DEBUGBAR_TOKEN)"),
       },
     },
-    async (args) => ({
+    async (args: DebugTargetArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugClientsTool(
-            args as unknown as Parameters<typeof runDebugRequestTool>[0],
-          ),
+          text: await runDebugClientsTool(args),
         },
       ],
     }),
@@ -439,11 +435,11 @@ export const createMcpServer = (): McpServer => {
         token: z.string().optional().describe("Debugbar token (default: $IGNEX_DEBUGBAR_TOKEN)"),
       },
     },
-    async (args) => ({
+    async (args: DebugTargetArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugKtTool(args as unknown as Parameters<typeof runDebugRequestTool>[0]),
+          text: await runDebugKtTool(args),
         },
       ],
     }),
@@ -474,11 +470,11 @@ export const createMcpServer = (): McpServer => {
         persisted: z.boolean().optional().describe("Read from SQLite history instead of live ring"),
       },
     },
-    async (args) => ({
+    async (args: DebugLogsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugLogsTool(args as unknown as Parameters<typeof runDebugLogsTool>[0]),
+          text: await runDebugLogsTool(args),
         },
       ],
     }),
@@ -499,13 +495,11 @@ export const createMcpServer = (): McpServer => {
           .describe("Response format (default json)"),
       },
     },
-    async (args) => ({
+    async (args: DebugMetricsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugMetricsTool(
-            args as unknown as Parameters<typeof runDebugMetricsTool>[0],
-          ),
+          text: await runDebugMetricsTool(args),
         },
       ],
     }),
@@ -526,13 +520,11 @@ export const createMcpServer = (): McpServer => {
           .describe("Force full GC and report freed memory instead of analyzing"),
       },
     },
-    async (args) => ({
+    async (args: DebugDiagnosticsArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugDiagnosticsTool(
-            args as unknown as Parameters<typeof runDebugDiagnosticsTool>[0],
-          ),
+          text: await runDebugDiagnosticsTool(args),
         },
       ],
     }),
@@ -549,11 +541,11 @@ export const createMcpServer = (): McpServer => {
         token: z.string().optional().describe("Debugbar token (default: $IGNEX_DEBUGBAR_TOKEN)"),
       },
     },
-    async (args) => ({
+    async (args: DebugTargetArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugStateTool(args as unknown as Parameters<typeof runDebugStateTool>[0]),
+          text: await runDebugStateTool(args),
         },
       ],
     }),
@@ -582,13 +574,11 @@ export const createMcpServer = (): McpServer => {
         until: z.number().optional().describe("Epoch ms upper bound"),
       },
     },
-    async (args) => ({
+    async (args: DebugHistoryArgs) => ({
       content: [
         {
           type: "text",
-          text: await runDebugHistoryTool(
-            args as unknown as Parameters<typeof runDebugHistoryTool>[0],
-          ),
+          text: await runDebugHistoryTool(args),
         },
       ],
     }),

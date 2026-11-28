@@ -22,6 +22,7 @@ import {
   inferResponseTypeAST,
   isPureBodyAST,
 } from "../utils/ast";
+import type { Program } from "../utils/ast/ast-types";
 import type { RouteIR, RouteIRSource } from "./route";
 
 // ── Filename → route source ───────────────────────────────────────
@@ -151,7 +152,7 @@ const normalizeRouteCache = (input: unknown): RouteCacheConfig | undefined => {
 
 // ── Constant response detection ──────────────────────────────────
 
-const evaluateConstantBodyAST = (ast: any): string | null => {
+const evaluateConstantBodyAST = (ast: Program): string | null => {
   const result = extractConstantReturn(ast);
   if (!result.ok) return null;
   try {

@@ -15,32 +15,41 @@ import { cloneSchema, forEachRouteWithSchema, isStandardSchema, STATUS_KEY } fro
 const FALLBACK_SERIALIZER_SRC = `export default (input) => JSON.stringify(input);
 `;
 
-const pickResponseSchema = (responseSchema: any): any => {
+/**
+ * Minimal shape used from fast-json-stringify: compile a JSON schema into a
+ * dedicated serialize function. Kept structural so the CJS/ESM interop
+ * (`mod.default ?? mod`) stays a single documented cast at the import site.
+ */
+type FastJson = (schema: Record<string, unknown>) => (input: unknown) => string;
+
+const pickResponseSchema = (responseSchema: unknown): unknown => {
   if (!responseSchema || typeof responseSchema !== "object") {
     return undefined;
   }
+  const rs = responseSchema as Record<string, unknown>;
 
   if (isStandardSchema(responseSchema)) {
     return responseSchema;
   }
 
-  if ("type" in responseSchema) {
+  if ("type" in rs) {
     return responseSchema;
   }
 
-  return responseSchema[200] ?? responseSchema["200"] ?? responseSchema;
+  return rs[200] ?? rs["200"] ?? responseSchema;
 };
 
-const getStatusSchemas = (responseSchema: any): Record<string, any> | null => {
+const getStatusSchemas = (responseSchema: unknown): Record<string, unknown> | null => {
   if (!responseSchema || typeof responseSchema !== "object") return null;
+  const rs = responseSchema as Record<string, unknown>;
 
-  const statusKeys = Object.keys(responseSchema).filter((k) => STATUS_KEY.test(k));
+  const statusKeys = Object.keys(rs).filter((k) => STATUS_KEY.test(k));
   if (statusKeys.length === 0) return null;
 
-  const out: Record<string, any> = {};
+  const out: Record<string, unknown> = {};
 
   for (const status of statusKeys) {
-    const s = responseSchema[status];
+    const s = rs[status];
     if (s) {
       out[status] = s;
     }
@@ -59,11 +68,11 @@ export const precompileSerializers = async (
     return routes;
   }
 
-  let fastJson: any;
+  let fastJson: FastJson | undefined;
 
   try {
-    const mod: any = await import("fast-json-stringify");
-    fastJson = mod.default ?? mod;
+    const mod = await import("fast-json-stringify");
+    fastJson = (mod.default ?? mod) as FastJson;
   } catch {
     ctx.diagnostics.warn({
       code: DiagnosticCodes.SerializerFallback,
@@ -110,9 +119,9 @@ export const precompileSerializers = async (
           continue;
         }
 
-        let cloned: any;
+        let cloned: Record<string, unknown>;
         try {
-          cloned = cloneSchema(statusSchema);
+          cloned = cloneSchema<Record<string, unknown>>(statusSchema);
         } catch (error) {
           ctx.diagnostics.warn({
             code: DiagnosticCodes.SerializerFallback,

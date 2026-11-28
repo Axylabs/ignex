@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
+import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core";
 import {
   drizzleConfigTemplate,
   drizzleDbTemplate,
@@ -63,10 +64,15 @@ try {
   // directory's module map at import time, so a file written AFTER a sibling
   // import can come back "Cannot find module" on macOS (APFS).
   writeFileSync(join(tmp, "users-postgres.ts"), postgresModelCode);
-  const { users } = (await import(pathToFileURL(join(tmp, "users.ts")).href)) as {
-    users: any;
+  // Typed as drizzle's own table surface (not `any`): a malformed or renamed
+  // generated export is caught by the guard below instead of silently passing.
+  const { users: loadedUsers } = (await import(pathToFileURL(join(tmp, "users.ts")).href)) as {
+    users?: SQLiteTable & Record<"id", SQLiteColumn>;
   };
-  if (!users) fail("generated model did not export the table");
+  // `?? fail(...)`: fail is `: never`, so the nullish branch is removed from
+  // the expression type and `users` is non-undefined from here on.
+  const users: SQLiteTable & Record<"id", SQLiteColumn> =
+    loadedUsers ?? fail("generated model did not export the table");
 
   const postgres = (await import(pathToFileURL(join(tmp, "users-postgres.ts")).href)) as {
     users?: unknown;

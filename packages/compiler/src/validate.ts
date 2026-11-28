@@ -101,7 +101,7 @@ const DEPRECATED_OPTIONS: Record<string, string> = {
     "Runtime helpers are always treeshaken by the linker's bundler; the option is a no-op.",
 };
 
-const SCHEMA_KEYS = new Set(Object.keys((CompilerOptionsSchema as any).properties ?? {}));
+const SCHEMA_KEYS = new Set(Object.keys(CompilerOptionsSchema.properties ?? {}));
 
 const ajv = new Ajv({
   allErrors: true,
@@ -188,7 +188,7 @@ export const validateOptions = (
   const errors = (validate.errors ?? []).map((e) => {
     const path =
       e.instancePath?.replace(/^\//, "").replace(/\//g, ".") ||
-      (e.params as any)?.missingProperty ||
+      (e.params as { missingProperty?: string } | undefined)?.missingProperty ||
       "options";
 
     return `${path}: ${e.message}`;

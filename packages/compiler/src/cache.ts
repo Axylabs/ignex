@@ -208,11 +208,10 @@ const missingCompanionArtifacts = (opts: CompilerOptions): boolean => {
 };
 
 const stableOptions = (opts: CompilerOptions): string => {
-  const keys = Object.keys(opts).sort();
+  const entries = Object.entries(opts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const parts: string[] = [];
 
-  for (const key of keys) {
-    const value = (opts as unknown as Record<string, unknown>)[key];
+  for (const [key, value] of entries) {
     if (value === undefined) continue;
     // Functions serialize as `undefined` under plain JSON.stringify — two
     // builds with different function-valued options (filter/onError/transform

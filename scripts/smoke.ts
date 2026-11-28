@@ -33,13 +33,15 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-// Accept the auto-generated self-signed dev certificate for all fetches below.
-if (!(globalThis.fetch as unknown as { __ignexSmokeTls?: boolean }).__ignexSmokeTls) {
+// Accept the auto-generated self-signed dev certificate for all fetches below
+// (patched once per process — the flag guards double-wrapping).
+let tlsPatched = false;
+if (!tlsPatched) {
   const originalFetch = globalThis.fetch;
   const patched = ((input: RequestInfo | URL, init?: RequestInit) =>
     originalFetch(input, { ...init, tls: { rejectUnauthorized: false } })) as typeof fetch;
-  (patched as unknown as { __ignexSmokeTls?: boolean }).__ignexSmokeTls = true;
   globalThis.fetch = patched;
+  tlsPatched = true;
 }
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -209,22 +211,10 @@ const cleanupUploads = async (): Promise<void> => {
  * child — the MAIN server above is never signaled mid-run).           *
  * ------------------------------------------------------------------ */
 
-/**
- * Minimal shape of a port probe — the EventEmitter surface @types/node
- * exposes on `net.Server` varies by version (v26 switched from `extends` to
- * `implements` without redeclaring `once`).
- */
-interface PortProbe {
-  once(event: "error", listener: (err: Error) => void): void;
-  listen(port: number, host: string, callback: () => void): void;
-  address(): AddressInfo | string | null;
-  close(callback?: () => void): void;
-}
-
 /** Ask the OS for a currently-free TCP port, then release it. */
 const freePort = async (): Promise<number> =>
   new Promise((resolve, reject) => {
-    const probe = createNetServer() as unknown as PortProbe;
+    const probe = createNetServer();
     probe.once("error", reject);
     probe.listen(0, "127.0.0.1", () => {
       const { port } = probe.address() as AddressInfo;

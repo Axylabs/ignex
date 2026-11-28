@@ -16,6 +16,14 @@ import { cloneSchema, forEachRouteWithSchema, isStandardSchema } from "./schema-
 
 const VALIDATOR_KINDS = SCHEMA_PARTS;
 
+/**
+ * Minimal shape used from ajv's standalone codegen: emit the importable
+ * module source for a compiled validator. Kept structural so the CJS/ESM
+ * interop (`default ?? module`) stays a single documented cast at the import
+ * site.
+ */
+type StandaloneCodegen = (ajv: Ajv, validate: ReturnType<Ajv["compile"]>) => string;
+
 type ValidatorKind = (typeof VALIDATOR_KINDS)[number];
 
 const validatorImportName = (route: RouteIR, kind: ValidatorKind): string =>
@@ -37,11 +45,11 @@ export const precompileValidators = async (
   const validatorsDir = join(opts.outDir, "validators");
   mkdirSync(validatorsDir, { recursive: true });
 
-  let standaloneCode: any;
+  let standaloneCode: StandaloneCodegen | undefined;
 
   try {
-    const standaloneModule: any = await import("ajv/dist/standalone/index.js");
-    standaloneCode = standaloneModule.default ?? standaloneModule;
+    const standaloneModule = await import("ajv/dist/standalone/index.js");
+    standaloneCode = (standaloneModule.default ?? standaloneModule) as StandaloneCodegen;
   } catch {
     ctx.diagnostics.warn({
       code: DiagnosticCodes.ValidatorCompileFailed,
@@ -84,10 +92,10 @@ export const precompileValidators = async (
       return null;
     }
 
-    let cloned: any;
+    let cloned: Record<string, unknown>;
 
     try {
-      cloned = cloneSchema(schemaPart);
+      cloned = cloneSchema<Record<string, unknown>>(schemaPart);
     } catch (error) {
       onFail?.(`schema clone failed: ${errorMessage(error)}`);
       return null;
@@ -135,7 +143,9 @@ if (typeof module !== "undefined" && module.exports && typeof module.exports ===
     (route) => route.analysis.hasValidation,
     async (route, mod, schemaDoc) => {
       const ajv = createAjv();
-      const validators: Record<string, string> = {};
+      // Keyed by ValidatorKind so a future SCHEMA_PARTS entry without a
+      // matching RouteValidators key is a compile error, not a silent drop.
+      const validators: { -readonly [K in ValidatorKind]?: string } = {};
 
       for (const kind of VALIDATOR_KINDS) {
         const schemaPart = schemaDoc[kind];
@@ -180,7 +190,7 @@ if (typeof module !== "undefined" && module.exports && typeof module.exports ===
         ...route,
         decisions: {
           ...route.decisions,
-          ...(Object.keys(validators).length > 0 ? { validators: validators as any } : {}),
+          ...(Object.keys(validators).length > 0 ? { validators } : {}),
           schemaDoc,
         },
       };

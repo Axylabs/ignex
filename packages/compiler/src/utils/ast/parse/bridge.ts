@@ -126,6 +126,23 @@ function tryOxcParser(source: string, failures: ParserFailureInfo[]): unknown | 
   return undefined;
 }
 
+/**
+ * Minimal Bun-global surface this module touches, kept structural so the file
+ * typechecks under non-Bun tsconfigs (e.g. the CLI's `types: ["node"]`).
+ * At runtime `Bun` is absent outside Bun and every access guards with typeof.
+ */
+interface BunParserGlobal {
+  parse?(source: string, opts: Record<string, unknown>): unknown;
+  parseSync?(source: string, opts: Record<string, unknown>): unknown;
+  Transpiler?: new (opts: {
+    loader: string;
+    target: string;
+  }) => {
+    parse?(source: string, opts: Record<string, unknown>): unknown;
+    parseSync?(source: string, opts: Record<string, unknown>): unknown;
+  };
+}
+
 export function parseToAst(source: string): Program {
   // Collect the chain's failures so the thrown error names the REAL cause
   // (e.g. oxc's "Unexpected token" with an offset) instead of a generic
@@ -138,11 +155,11 @@ export function parseToAst(source: string): Program {
   // Access Bun via globalThis so this module also typechecks under
   // non-Bun tsconfigs (e.g. the CLI's `types: ["node"]`). At runtime this is
   // undefined outside Bun, and each access below guards with `typeof`.
-  const B: any = (globalThis as any).Bun;
+  const B = (globalThis as { Bun?: BunParserGlobal }).Bun;
 
   const parsers: Array<() => unknown> = [
     () =>
-      typeof B.parse === "function"
+      typeof B?.parse === "function"
         ? B.parse(source, {
             loader: "ts",
             target: "bun",
@@ -152,7 +169,7 @@ export function parseToAst(source: string): Program {
         : undefined,
 
     () =>
-      typeof B.parseSync === "function"
+      typeof B?.parseSync === "function"
         ? B.parseSync(source, {
             loader: "ts",
             target: "bun",
@@ -162,7 +179,7 @@ export function parseToAst(source: string): Program {
         : undefined,
 
     () => {
-      const transpiler = B.Transpiler
+      const transpiler = B?.Transpiler
         ? new B.Transpiler({ loader: "ts", target: "bun" })
         : undefined;
       return transpiler && typeof transpiler.parse === "function"
@@ -171,7 +188,7 @@ export function parseToAst(source: string): Program {
     },
 
     () => {
-      const transpiler = B.Transpiler
+      const transpiler = B?.Transpiler
         ? new B.Transpiler({ loader: "ts", target: "bun" })
         : undefined;
       return transpiler && typeof transpiler.parseSync === "function"

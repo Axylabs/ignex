@@ -36,11 +36,32 @@ const convertViaSelfMethod = async (schema: unknown): Promise<JsonSchema | null>
   return null;
 };
 
+/**
+ * Minimal contract of `zod-to-json-schema` (optional peer; the specifier is a
+ * variable so tsc cannot resolve it — this interface is the load-time check).
+ */
+interface ZodToJsonSchemaModule {
+  zodToJsonSchema?: (schema: unknown) => unknown;
+  default?: { zodToJsonSchema?: (schema: unknown) => unknown } | ((schema: unknown) => unknown);
+}
+
+/** Minimal contract of `valibot`'s JSON-schema exporter (optional peer). */
+interface ValibotModule {
+  toJsonSchema?: (schema: unknown) => unknown;
+}
+
 /** Convert a Zod schema via `zod-to-json-schema` (lazily imported). */
 const convertZod = async (schema: unknown): Promise<JsonSchema | null> => {
   const specifier = "zod-to-json-schema";
-  const mod: any = await import(specifier);
-  const converter = mod.zodToJsonSchema ?? mod.default?.zodToJsonSchema ?? mod.default;
+  const mod = (await import(specifier)) as ZodToJsonSchemaModule;
+  const d = mod.default;
+  const converter =
+    mod.zodToJsonSchema ??
+    (d !== null && typeof d === "object"
+      ? d.zodToJsonSchema
+      : typeof d === "function"
+        ? d
+        : undefined);
   if (typeof converter === "function") {
     const out = converter(schema);
     if (out && typeof out === "object") return out as JsonSchema;
@@ -51,7 +72,7 @@ const convertZod = async (schema: unknown): Promise<JsonSchema | null> => {
 /** Convert a Valibot schema (lazily imported). */
 const convertValibot = async (schema: unknown): Promise<JsonSchema | null> => {
   const specifier = "valibot";
-  const mod: any = await import(specifier);
+  const mod = (await import(specifier)) as ValibotModule;
   if (typeof mod.toJsonSchema === "function") {
     const out = mod.toJsonSchema(schema);
     if (out && typeof out === "object") return out as JsonSchema;
