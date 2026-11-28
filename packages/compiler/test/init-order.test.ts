@@ -18,7 +18,7 @@ import { fixLazyInitOrdering } from "../src/phases/init-order";
 const PRETTY_ASYNC_PARENT_BARE_ASYNC_CHILD = [
   "var init_headers = __esm(async () => {",
   "  await init_src2();",
-  "  HEADER_SET = new Set([\"connection\"]);",
+  '  HEADER_SET = new Set(["connection"]);',
   "});",
   "",
   "var init_request_id = __esm(async () => {",
@@ -128,7 +128,7 @@ describe("fixLazyInitOrdering", () => {
     const code = [
       "var init_with_literals = __esm(async () => {",
       '  const s = "a { b }";',
-      "  const t = `x{ y ${nested()} z`;".replace("nested()", "1+1"),
+      "  const t = `x{ y \x24{nested()} z`;".replace("nested()", "1+1"),
       "  const re = /\\{\\d{2,4}\\}/g;",
       "  await init_deep();",
       "});",

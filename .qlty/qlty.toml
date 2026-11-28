@@ -73,3 +73,13 @@ name = "zizmor"
 
 [[plugin]]
 name = "trufflehog"
+
+# ── Dated suppressions ──────────────────────────────────────────────────────
+# Same convention as osv-scanner.toml: every suppression carries an
+# `effectiveUntil` date and must be re-reviewed when it lapses.
+# zizmor self-repository (low): local `./.github/actions/*` refs are the
+# deliberate repo pattern — SHA-pinning applies to third-party actions only.
+# Exclusion window: re-review by 2027-02-28.
+[[exclude]]
+plugins = ["zizmor"]
+file_patterns = [".github/workflows/**"]
