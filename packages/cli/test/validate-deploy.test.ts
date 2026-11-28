@@ -94,6 +94,10 @@ describe("validateCiTarget / validateDeployDir / validateAppDir", () => {
     // normalized to forward slashes for the emitted Linux scripts.
     expect(validateAppDir("C:\\Users\\ops\\app")).toBe("C:/Users/ops/app");
     expect(validateAppDir("D:/srv/app")).toBe("D:/srv/app");
+    // Windows runners hand out 8.3 short names — tildes are legal there.
+    expect(validateAppDir("C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\app")).toBe(
+      "C:/Users/RUNNER~1/AppData/Local/Temp/app",
+    );
     expect(() => validateAppDir("C:relativepath")).toThrow(); // not absolute
   });
 });

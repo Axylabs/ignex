@@ -107,7 +107,8 @@ export const validateDeployDir = (dir: string): string => {
  */
 export const validateAppDir = (dir: string): string => {
   if (/^\/[A-Za-z0-9._/@:-]*$/.test(dir)) return dir;
-  if (/^[A-Za-z]:[\\/][A-Za-z0-9._/@:\\-]*$/.test(dir)) return dir.replaceAll("\\", "/");
+  // `~` belongs: Windows runners hand out 8.3 short names (RUNNER~1).
+  if (/^[A-Za-z]:[\\/][A-Za-z0-9._/~:@\\-]*$/.test(dir)) return dir.replaceAll("\\", "/");
   return fail(
     "app directory",
     dir,
