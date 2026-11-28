@@ -68,7 +68,7 @@ export const createRedisRateLimitStore = (
       let Redis: { new (url?: string): RedisRateLimitClientLike };
       try {
         const ioredisSpecifier = "ioredis";
-        const mod = (await import(ioredisSpecifier)) as unknown as {
+        const mod = (await import(ioredisSpecifier)) as {
           default: { new (url?: string): RedisRateLimitClientLike };
         };
         Redis = mod.default;

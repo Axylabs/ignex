@@ -266,7 +266,7 @@ export type Handler<B = unknown, Q = URLSearchParams, P = Record<string, string>
   ctx: IgnexContext<P, Q, B>,
 ) => MaybePromise<unknown>;
 
-type AnyFunction = (...args: any[]) => any;
+type AnyFunction = (...args: never[]) => unknown;
 
 const attachSchema = <T extends AnyFunction>(fn: T, schemaOrPath?: unknown): T => {
   // Runtime compatibility: if an old path string is passed, ignore it.
@@ -298,9 +298,9 @@ const attachSchema = <T extends AnyFunction>(fn: T, schemaOrPath?: unknown): T =
   // `handler.config?.before` at module scope — the closure exists by then).
   const consumesGuard = sc?.consumes?.length ? consumesAllowlistGuard(sc.consumes) : undefined;
   if (consumesGuard || sc?.before?.length || sc?.after?.length) {
-    const prev = (
-      fn as unknown as { config?: { before?: readonly HookFn[]; after?: readonly AfterHookFn[] } }
-    ).config;
+    const prev = Reflect.get(fn, "config") as
+      | { before?: readonly HookFn[]; after?: readonly AfterHookFn[] }
+      | undefined;
     const before = [
       ...(consumesGuard ? [consumesGuard] : []),
       ...(prev?.before ?? []),

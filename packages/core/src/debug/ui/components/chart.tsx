@@ -8,6 +8,7 @@
 
 import { createEffect, createMemo, type JSX, Show } from "solid-js";
 
+import type { SystemSample } from "../../types/trace";
 import { Card } from "./card";
 
 /** Resolve a CSS custom property colour to its computed value for canvas. */
@@ -70,9 +71,9 @@ interface ChartProps {
   /** CSS colour (typically `var(--token)`) for the plotted series. */
   color: string;
   /** Reactive sample ring; each sample is a flat record of numeric fields. */
-  samples: () => Array<Record<string, number>>;
+  samples: () => Array<SystemSample>;
   /** The sample field to plot. */
-  field: string;
+  field: keyof SystemSample;
 }
 
 /**

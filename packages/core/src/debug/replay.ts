@@ -85,10 +85,7 @@ export const replayRequest = async (
 ): Promise<Response> => {
   const trace = store.get(id);
   if (!trace) return json({ error: "not_found", status: 404 }, 404);
-  const server = ctx.server as unknown as {
-    url?: string;
-    fetch?(req: Request): Promise<Response>;
-  } | null;
+  const server = ctx.server;
   try {
     const body = trace.request.body ?? null;
     const headers = new Headers();

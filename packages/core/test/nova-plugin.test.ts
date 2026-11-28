@@ -10,11 +10,16 @@
  */
 
 import {
+  bearerAuth,
+  continueHook,
   createApp,
+  type HookFn,
+  haltHook,
   type IgnexPlugin,
   novaAuthFromHook,
   novaMissingError,
   novaPlugin,
+  setUser,
 } from "@ignex/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -210,28 +215,57 @@ describe("novaPlugin lifecycle", () => {
 });
 
 describe("novaAuthFromHook", () => {
-  it("maps claims to a nova client record (sub → userId, groups, meta)", async () => {
-    const hook = async (ctx: { state: Record<string, unknown> }) => {
-      ctx.state.user = { sub: "u-42", id: "c-7", groups: ["premium"], tier: "gold" };
-      return undefined;
+  // PINNING: the bridge must work with the REAL scheme-auth hooks — the
+  // context it synthesizes needs a live headers view AND a Map-backed state
+  // (setUser writes ctx.state via Symbol.for("ignex.user")). The fake
+  // plain-object ctx this once used threw inside parseAuthorizationHeader and
+  // never resolved a user, silently rejecting every WS upgrade.
+  it("works with a real bearerAuth hook — headers view + Map state (pinning)", async () => {
+    const hook = bearerAuth((token) =>
+      token === "tok" ? { sub: "u-42", id: "c-7", groups: ["premium"], tier: "gold" } : null,
+    );
+    const authenticate = novaAuthFromHook(hook);
+    const ok = await authenticate(
+      new Request("http://x/", { headers: { authorization: "Bearer tok" } }),
+    );
+    expect(ok).toMatchObject({ userId: "u-42", id: "c-7", groups: ["premium"] });
+    expect((ok as { meta: Record<string, unknown> }).meta.tier).toBe("gold");
+
+    // Wrong credentials → hook halts with the 401 challenge → reject.
+    const bad = await authenticate(
+      new Request("http://x/", { headers: { authorization: "Bearer nope" } }),
+    );
+    expect(bad).toBe(false);
+
+    // No Authorization header at all → reject.
+    const missing = await authenticate(new Request("http://x/"));
+    expect(missing).toBe(false);
+  });
+
+  it("maps claims to a nova client record via setUser (sub → userId, groups, meta)", async () => {
+    const hook: HookFn = (ctx) => {
+      setUser(ctx, { sub: "u-42", id: "c-7", groups: ["premium"], tier: "gold" });
+      return continueHook(ctx);
     };
-    const authenticate = novaAuthFromHook(hook as never);
-    const result = (await authenticate(new Request("http://x/"))) as {
-      userId?: string;
-      id?: string;
-      groups?: string[];
-      meta?: Record<string, unknown>;
-    };
+    const authenticate = novaAuthFromHook(hook);
+    const result = await authenticate(new Request("http://x/"));
     expect(result).toMatchObject({ userId: "u-42", id: "c-7", groups: ["premium"] });
-    expect((result.meta as Record<string, unknown>).tier).toBe("gold");
+    expect((result as { meta: Record<string, unknown> }).meta.tier).toBe("gold");
   });
 
   it("rejects when the hook sets no user", async () => {
-    const authenticate = novaAuthFromHook((async () => undefined) as never);
+    const hook: HookFn = (ctx) => continueHook(ctx);
+    const authenticate = novaAuthFromHook(hook);
     expect(await authenticate(new Request("http://x/"))).toBe(false);
   });
 
-  it("rejects when the hook returns a Response (auth challenge)", async () => {
+  it("rejects when the hook halts with a Response (auth challenge)", async () => {
+    const hook: HookFn = () => haltHook(new Response("challenge", { status: 401 }));
+    const authenticate = novaAuthFromHook(hook);
+    expect(await authenticate(new Request("http://x/"))).toBe(false);
+  });
+
+  it("rejects when the hook returns a bare Response (legacy halt shape)", async () => {
     const authenticate = novaAuthFromHook(
       (async () => new Response("challenge", { status: 401 })) as never,
     );

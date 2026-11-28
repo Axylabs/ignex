@@ -105,7 +105,7 @@ export async function buildProject(
   const opts = compiler.mergeOptions(input as Partial<CompilerOptions>);
   const rootedOpts = {
     ...opts,
-    ...resolveRootedPaths(root, opts as unknown as Record<string, unknown>),
+    ...resolveRootedPaths(root, Object.fromEntries(Object.entries(opts))),
   } as CompilerOptions;
 
   // Realtime bootstrap BEFORE compiling: the compiled server imports the

@@ -51,6 +51,28 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Maintainability + type-safety pass: fewer escape hatches, smaller modules,
+  four more strict compiler flags.** The root tsconfig now sets
+  `noImplicitOverride`, `noFallthroughCasesInSwitch`, `noImplicitReturns` and
+  `verbatimModuleSyntax` (the codebase already passed all four; the forced
+  fixes are 16 `override` modifiers on the error-taxonomy statics and one
+  explicit fall-through return in the plugin onError composition). ~100 of the
+  126 `as any`/`as unknown as`/`: any` escapes in shipped source were removed:
+  dead casts deleted outright, dynamic-import and FFI surfaces given named
+  boundary types (`LoadedRouteModule`, `ZodToJsonSchemaModule`, `ValibotModule`,
+  `FastJson`, `StandaloneCodegen`, `CompressionStreamCtor`, `NovaEventsHub`),
+  the MCP tool registrar is generic over each callback's args (21 casts → 1
+  documented boundary; seven of them silently borrowed ANOTHER tool's
+  parameter type), and `bench-batch`/`verify-drizzle` lost their index-
+  signature erasures so typo'd addon members and malformed generated exports
+  are compile-time/guard errors. On the size side, the five largest
+  over-cap modules split along their seams — `debug/kt.ts` (626→303 + three
+  scan modules), `debug/persist.ts` (659→362 + read/open modules),
+  `sdk/realtime.ts` (760→131 + two emitter modules), `sdk/typescript.ts`
+  (636→248 + client/package modules) and `cli ops.ts` (746→131 + generators/
+  resolvers) — six `knownOver` allowlist entries dropped, public surfaces
+  unchanged.
+
 - **RBAC permission matching fails closed on empty strings.**
   `permissionMatches("", "")` used to return true (an empty requirement equals
   an empty grant through the exact-match fallback), so a hostile credential
@@ -233,6 +255,18 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   request read scans by index instead of splitting the whole header.
 
 ### Fixed
+
+- **Nova WebSocket upgrades were silently rejected under standard auth
+  hooks.** `novaAuthFromHook` — the adapter that bridges `jwtAuth`/`bearerAuth`
+  (any `HookFn`) into nova's `authenticate` — synthesized its ignex context as
+  a plain `{ req, state: {} }` object: scheme-auth hooks threw inside
+  `parseAuthorizationHeader` (no `headers` view), `setUser`'s Map-backed
+  `setState` was unreachable, and the user read-back used a plain `user`
+  property instead of `state.get(USER_KEY)` — so every WS upgrade failed
+  regardless of valid credentials. The bridge now provides headers/url/method/
+  path/request-id views plus a real Map-backed state, treats both `HookResult`
+  shapes (`{ok:false,response}` halts and bare `Response`s) as rejection, and
+  is pinned by a test that runs the actual `bearerAuth` hook through it.
 
 - **CI: generated servers boot again where castrum is not resolvable.**
   `@ignex/native`'s packed-decode read helpers (`ffiBuf`/`ffiString`/`ffiU32`/

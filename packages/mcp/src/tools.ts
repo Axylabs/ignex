@@ -284,9 +284,6 @@ export const runDevTool = async (args: DevToolArgs): Promise<string> => {
       stdio: "ignore",
     });
     child.unref();
-    const events = child as unknown as {
-      on(event: string, listener: (...a: unknown[]) => void): void;
-    };
 
     let safety: ReturnType<typeof setTimeout> | undefined;
     const finish = (payload: Record<string, unknown>): void => {
@@ -296,13 +293,13 @@ export const runDevTool = async (args: DevToolArgs): Promise<string> => {
       resolveResult(safeJson(payload));
     };
 
-    events.on("error", (err: unknown) => {
+    child.on("error", (err: unknown) => {
       const message = err instanceof Error ? err.message : String(err);
       console.error(`[ignex-mcp] failed to spawn dev server (bunx unavailable?): ${message}`);
       finish({ ok: false, error: `Failed to spawn bunx: ${message}` });
     });
 
-    events.on("spawn", () => {
+    child.on("spawn", () => {
       if (child.pid != null) devServers.set(child.pid, child);
       finish({
         ok: true,

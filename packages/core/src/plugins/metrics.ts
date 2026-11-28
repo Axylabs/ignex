@@ -23,6 +23,11 @@ import type { IgnexRouter } from "../http/router";
 import type { IgnexPlugin } from "../lifecycle/plugin";
 import { createMetrics, type Metrics } from "../platform/metrics";
 
+/** IgnexContext plus the plugin's private per-request start marker. */
+interface MetricsCtx extends IgnexContext {
+  __metricsStart?: number;
+}
+
 /** Options for {@link metricsPlugin}. */
 export interface MetricsPluginOptions {
   /** Route to serve the Prometheus exposition on (default `/metrics`). */
@@ -80,12 +85,12 @@ export const metricsPlugin = (
       // Interpreted + AOT both route through onRequest; we record on the
       // response side where the status is known.
       const start = performance.now();
-      (ctx as unknown as { __metricsStart?: number }).__metricsStart = start;
+      (ctx as MetricsCtx).__metricsStart = start;
       return ctx;
     },
 
     onResponse(ctx: IgnexContext, response: Response) {
-      const start = (ctx as unknown as { __metricsStart?: number }).__metricsStart;
+      const start = (ctx as MetricsCtx).__metricsStart;
       const elapsed = start !== undefined ? performance.now() - start : 0;
       const route = ctx.route ? String(ctx.route) : "unknown";
       const status = String(response.status);

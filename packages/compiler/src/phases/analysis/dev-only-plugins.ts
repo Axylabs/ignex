@@ -46,6 +46,21 @@ export interface DevOnlyPluginAnalysis {
 }
 
 /** Sources the `debugbar` plugin may be imported from. */
+/**
+ * A ternary node as it appears in untyped parser output — outside the typed
+ * AST vocabulary, so recognized structurally before recursion.
+ */
+interface ConditionalExpressionNode {
+  readonly type: "ConditionalExpression";
+  readonly consequent?: unknown;
+  readonly alternate?: unknown;
+}
+
+const isConditionalExpression = (node: unknown): node is ConditionalExpressionNode =>
+  typeof node === "object" &&
+  node !== null &&
+  (node as { type?: unknown }).type === "ConditionalExpression";
+
 const DEBUGBAR_IMPORT_SOURCES = new Set(["@ignex/core", "@ignex/core/index"]);
 
 /**
@@ -122,18 +137,16 @@ const countKeptDebugbar = (
   }
   // A ternary (`ConditionalExpression`) is outside the typed vocabulary but
   // appears in real configs — recurse into both branches structurally.
-  const ternary = node as unknown as {
-    type?: string;
-    consequent?: unknown;
-    alternate?: unknown;
-  };
-  if (ternary.type === "ConditionalExpression") {
+  // Probe the UN-narrowed node: earlier branches above already ruled out the
+  // typed union members, so guarding `node` directly would narrow to never.
+  const rawNode: unknown = node;
+  if (isConditionalExpression(rawNode)) {
     return (
-      (ternary.consequent
-        ? countKeptDebugbar(ternary.consequent as Expression, isProductionBuild)
+      (rawNode.consequent
+        ? countKeptDebugbar(rawNode.consequent as Expression, isProductionBuild)
         : 0) +
-      (ternary.alternate
-        ? countKeptDebugbar(ternary.alternate as Expression, isProductionBuild)
+      (rawNode.alternate
+        ? countKeptDebugbar(rawNode.alternate as Expression, isProductionBuild)
         : 0)
     );
   }

@@ -10,9 +10,11 @@ import type { CommandDef } from "citty";
 
 /**
  * A lazily-loaded command module. Every command file exports its
- * `defineCommand` definition as `default`; `CommandDef<any>` is used so typed
- * definitions (whose `args`/`run` close over a specific `ArgsDef`) are
- * assignable regardless of their concrete arg shape.
+ * `defineCommand` definition as `default`. The `any` type argument is
+ * load-bearing: citty's `setup` hooks are contravariant in their concrete
+ * `ArgsDef`, so `CommandDef<SpecificArgs>` is NOT assignable to
+ * `CommandDef` (the generic default) — the bivariant `any` is what makes
+ * heterogeneous command modules assignable to one loader type.
  */
 type LoadableCommand = { default: CommandDef<any> };
 

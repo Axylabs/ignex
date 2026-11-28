@@ -13,7 +13,7 @@ import {
   type JSX,
   Show,
 } from "solid-js";
-
+import type { SystemSample } from "../../types/trace";
 import { getSystem } from "../api";
 import { Card, CardGrid } from "../components/card";
 import { Chart } from "../components/chart";
@@ -26,7 +26,7 @@ interface ChartSpec {
   title: string;
   unit: string;
   color: string;
-  field: string;
+  field: keyof SystemSample;
 }
 
 /** The four profiler series, in display order (tokens per spec §6.6). */
@@ -51,9 +51,7 @@ export const SystemView: Component = () => {
     if (domainMoved(baseline, "system", currentPulse().rev)) load();
   });
 
-  const samples = createMemo(
-    () => (stats()?.samples as unknown as Array<Record<string, number>>) ?? [],
-  );
+  const samples = createMemo(() => stats()?.samples ?? []);
 
   load();
 

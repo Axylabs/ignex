@@ -8,12 +8,8 @@ import type { IgnexContext } from "../../../http/context";
 import type { IgnexRouter } from "../../../http/router";
 import type { NovaEventTrace, NovaEventTraceRow } from "../../../plugins/nova";
 import { readDoc } from "../../docs";
-import {
-  buildAppKnowledge,
-  countManifestRoutes,
-  formatKnowledgeMarkdown,
-  scanDocsInventory,
-} from "../../kt";
+import { buildAppKnowledge, countManifestRoutes, formatKnowledgeMarkdown } from "../../kt";
+import { scanDocsInventory } from "../../kt-docs";
 import { renderMarkdownHtml } from "../../markdown";
 import type { NatsEventSummary, NatsEventTracker } from "../../nats-tracker";
 import { json } from "../../respond";
@@ -398,12 +394,13 @@ export const createNovaEventsHandler =
     }
     const direction = ctx.url.searchParams.get("direction") ?? undefined;
     const name = ctx.url.searchParams.get("name") ?? undefined;
-    const doc = handle.getEventTrace({
-      limit: clampLimit(numberParam(ctx, "limit"), 100, 500),
-      ...(direction !== undefined ? { direction } : {}),
-      ...(name !== undefined ? { name } : {}),
-    }) as Record<string, unknown>;
-    return json(doc);
+    return json(
+      handle.getEventTrace({
+        limit: clampLimit(numberParam(ctx, "limit"), 100, 500),
+        ...(direction !== undefined ? { direction } : {}),
+        ...(name !== undefined ? { name } : {}),
+      }),
+    );
   };
 
 /** `POST /api/nova/events/clear` — drop the nova trace ring rows. */

@@ -21,14 +21,6 @@ import type {
 
 // ── Native-backed ───────────────────────────────────────────────────────────
 
-interface NativeRegistry {
-  counter(name: string, labelKeys: string[]): number;
-  histogram(name: string, labelKeys: string[], buckets: number[]): number;
-  record(series: number, values: string[], amount: number): void;
-  render(): string;
-  snapshot(): Uint8Array;
-}
-
 /**
  * C-ABI-backed registry: one `Box<MetricsRegistry>` per instance, updates via
  * `castrum_metrics_record_str` (label VALUES cross as a single joined
@@ -229,8 +221,8 @@ export const createNativeMetricsRegistry = (
   // class when bun:ffi is unavailable or the addon predates these symbols.
   const ffiM = getFfiMetrics();
   if (ffiM) return createFfiBacked(ffiM, options);
-  const ctor = (native as unknown as { MetricsRegistry?: new () => NativeRegistry })
-    .MetricsRegistry;
+  if (!native) throw new Error("createNativeMetricsRegistry requires the castrum addon");
+  const ctor = typeof native.MetricsRegistry === "function" ? native.MetricsRegistry : undefined;
   if (!ctor) throw new Error("createNativeMetricsRegistry requires the castrum addon");
   const inst = new ctor();
 

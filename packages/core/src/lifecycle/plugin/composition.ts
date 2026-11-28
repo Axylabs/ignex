@@ -46,6 +46,7 @@ export const composePlugins = (...plugins: IgnexPlugin[]): IgnexPlugin => ({
       const result = await p.onError?.(error, ctx);
       if (result instanceof Response) return result;
     }
+    return undefined;
   },
 });
 

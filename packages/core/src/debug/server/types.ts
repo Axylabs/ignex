@@ -7,6 +7,7 @@
  */
 
 import type { IgnexRouter } from "../../http/router";
+import type { NovaEventTrace } from "../../plugins/nova";
 import type { ClientRegistry } from "../clients";
 import type { LogStore } from "../logs";
 import type { MetricsRegistry } from "../metrics";
@@ -85,7 +86,11 @@ export interface HandlerDeps {
  * which a production-shaped build eliminates.
  */
 export interface NovaProbeHandle {
-  getEventTrace?(options?: { limit?: number; direction?: string; name?: string }): unknown;
+  getEventTrace?(options?: {
+    limit?: number;
+    direction?: string;
+    name?: string;
+  }): NovaEventTrace | null;
   clearEventTrace?(): void;
   /**
    * Optional typed events hub (nova's events layer, on by default). Present

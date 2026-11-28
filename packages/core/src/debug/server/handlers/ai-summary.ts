@@ -11,7 +11,6 @@
  * raw error strings and guessing.
  */
 
-import type { NovaEventTrace } from "../../../plugins/nova";
 import { formatCause } from "../../fault-capture";
 import { buildOverview } from "../../insights";
 import { analyzeSamples } from "../../leaks";
@@ -78,7 +77,7 @@ const errorCodeCounts = (traces: readonly RequestTrace[]): Record<string, number
 const novaSection = (handle: ReturnType<typeof novaHandle>): AiDebugSummary["nova"] => {
   if (handle === null || typeof handle.getEventTrace !== "function") return undefined;
   try {
-    const doc = handle.getEventTrace({ limit: 8 }) as NovaEventTrace;
+    const doc = handle.getEventTrace({ limit: 8 });
     if (doc === undefined || doc === null) return undefined;
     const st = doc.stats;
     return {

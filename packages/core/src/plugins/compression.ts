@@ -35,10 +35,18 @@ export interface CompressionOptions {
  */
 const OFFLOAD_MIN_BYTES = 64 * 1024;
 
+/** Runtime CompressionStream ctor — lib.dom's CompressionFormat enum lacks "br". */
+type CompressionStreamCtor = new (format: CompressionFormat | "br") => CompressionStream;
+
+const compressionStreamCtor = (): CompressionStreamCtor | undefined => {
+  const CS = globalThis.CompressionStream;
+  return typeof CS === "function" ? (CS as CompressionStreamCtor) : undefined;
+};
+
 let supportsBrotli = false;
 
 try {
-  const CS = (globalThis as any).CompressionStream;
+  const CS = compressionStreamCtor();
 
   if (typeof CS !== "undefined") {
     new CS("br");
@@ -158,9 +166,13 @@ async function compressResponse(
   // Unknown-size stream: incremental compression, bounded memory. The Rust
   // gzip op needs the full input, so streams use CompressionStream only.
   if (!contentLength) {
-    const CS = (globalThis as any).CompressionStream;
-    if (typeof CS === "undefined" || !response.body) return response;
-    return serveCompressed(response.body.pipeThrough(new CS(encoding)), response, headers);
+    const CS = compressionStreamCtor();
+    if (CS === undefined || !response.body) return response;
+    return serveCompressed(
+      response.body.pipeThrough(new CS(encoding as CompressionFormat | "br")),
+      response,
+      headers,
+    );
   }
 
   // Buffer the body ONCE so the REAL size is known and tiny responses are
@@ -188,7 +200,10 @@ async function compressResponse(
     }
     if (encoding === "br") {
       try {
-        const compressed = brotliCompress(body) as unknown as BodyInit;
+        // Fresh Rust allocation: response-safe by construction (the plain
+        // Uint8Array typing is a BodyInit variance false-negative, not a
+        // runtime risk).
+        const compressed = brotliCompress(body) as BodyInit;
         headers.set("content-length", String((compressed as Uint8Array).byteLength));
         return serveCompressed(compressed, response, headers);
       } catch {
@@ -197,17 +212,17 @@ async function compressResponse(
     }
   }
 
-  const CS = (globalThis as any).CompressionStream;
-  if (typeof CS === "undefined") {
+  const CS = compressionStreamCtor();
+  if (CS === undefined) {
     return response;
   }
 
   // Streaming compression over the already-buffered bytes.
-  const bodyStream = new Response(body as unknown as BodyInit).body;
+  const bodyStream = new Response(body).body;
   if (!bodyStream) {
     return response;
   }
-  const compressed = bodyStream.pipeThrough(new CS(encoding));
+  const compressed = bodyStream.pipeThrough(new CS(encoding as CompressionFormat | "br"));
   return serveCompressed(compressed, response, headers);
 }
 
@@ -226,10 +241,12 @@ async function compressNativeGzip(
     // Large bodies can be handed to the native task pool so the JS event loop
     // stays free; everything else stays on the synchronous Rust path (a pool
     // round trip is not worth it for a sub-millisecond compression).
+    // Fresh allocations on every path (see the brotli note above): the plain
+    // Uint8Array typing is a BodyInit variance false-negative.
     const compressed: BodyInit =
       offload && body.byteLength >= OFFLOAD_MIN_BYTES
-        ? ((await gzipCompressAsync(body)) as unknown as BodyInit)
-        : (gzipCompress(body) as unknown as BodyInit);
+        ? ((await gzipCompressAsync(body)) as BodyInit)
+        : (gzipCompress(body) as BodyInit);
     if (compressed instanceof Uint8Array) {
       headers.set("content-length", String(compressed.byteLength));
     }

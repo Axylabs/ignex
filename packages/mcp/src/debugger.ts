@@ -75,13 +75,84 @@ export const debugbarFetch = async (
 /** Compact JSON stringify (stable key order, bounded depth for token savings). */
 const compactJson = (value: unknown): string => JSON.stringify(value);
 
+/* ── tool arg types (shared with server.ts registration) ───────────────── */
+
+/** Targeting every debug tool accepts: running-app base URL + dashboard token. */
+export interface DebugTargetArgs {
+  url?: string;
+  token?: string;
+}
+
+/** Args for `runDebugRequestsTool`. */
+export interface DebugRequestsArgs extends DebugTargetArgs {
+  limit?: number;
+  error?: boolean;
+  q?: string;
+  method?: string;
+  status?: string;
+}
+
+/** One stored request — args for `runDebugRequestTool` + `runDebugReplayTool`. */
+export interface DebugRequestDetailArgs extends DebugTargetArgs {
+  id: string;
+}
+
+/** Args for `runDebugEventsTool`. */
+export interface DebugEventsArgs extends DebugTargetArgs {
+  limit?: number;
+  subject?: string;
+}
+
+/** Args for `runDebugEventPublishTool`. */
+export interface DebugEventPublishArgs extends DebugTargetArgs {
+  subject: string;
+  payload?: unknown;
+}
+
+/** Args for `runDebugNovaEventsTool`. */
+export interface DebugNovaEventsArgs extends DebugTargetArgs {
+  limit?: number;
+  name?: string;
+  direction?: string;
+  clear?: boolean;
+}
+
+/** Args for `runDebugLogsTool`. */
+export interface DebugLogsArgs extends DebugTargetArgs {
+  limit?: number;
+  level?: "debug" | "info" | "warn" | "error";
+  q?: string;
+  traceId?: string;
+  persisted?: boolean;
+}
+
+/** Args for `runDebugMetricsTool`. */
+export interface DebugMetricsArgs extends DebugTargetArgs {
+  format?: "json" | "prometheus";
+}
+
+/** Args for `runDebugDiagnosticsTool`. */
+export interface DebugDiagnosticsArgs extends DebugTargetArgs {
+  gc?: boolean;
+}
+
+/** Args for `runDebugHistoryTool`. */
+export interface DebugHistoryArgs extends DebugTargetArgs {
+  id?: string;
+  limit?: number;
+  q?: string;
+  method?: string;
+  status?: string;
+  error?: boolean;
+  minMs?: number;
+  since?: number;
+  until?: number;
+}
+
 /* ── tool runners (each returns a plain string for the MCP text block) ── */
 
 /** Fetch the compact AI summary: errors, slow traces, events, clients. */
-export const runDebugSummaryTool = async (args: {
-  url?: string;
-  token?: string;
-}): Promise<string> => {
+export const runDebugSummaryTool = async (args: DebugTargetArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const summary = await debugbarFetch(target, "/ai/summary");
@@ -92,15 +163,7 @@ export const runDebugSummaryTool = async (args: {
 };
 
 /** List recent request traces (server-side filtered + limited). */
-export const runDebugRequestsTool = async (args: {
-  url?: string;
-  token?: string;
-  limit?: number;
-  error?: boolean;
-  q?: string;
-  method?: string;
-  status?: string;
-}): Promise<string> => {
+export const runDebugRequestsTool = async (args: DebugRequestsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const params = new URLSearchParams();
@@ -117,11 +180,7 @@ export const runDebugRequestsTool = async (args: {
 };
 
 /** Full detail of one request (spans, waterfall, headers, error stack). */
-export const runDebugRequestTool = async (args: {
-  url?: string;
-  token?: string;
-  id: string;
-}): Promise<string> => {
+export const runDebugRequestTool = async (args: DebugRequestDetailArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const detail = await debugbarFetch(target, `/requests/${encodeURIComponent(args.id)}`);
@@ -132,11 +191,7 @@ export const runDebugRequestTool = async (args: {
 };
 
 /** Replay a stored request through the live server. */
-export const runDebugReplayTool = async (args: {
-  url?: string;
-  token?: string;
-  id: string;
-}): Promise<string> => {
+export const runDebugReplayTool = async (args: DebugRequestDetailArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const result = await debugbarFetch(target, `/requests/${encodeURIComponent(args.id)}/replay`, {
@@ -149,12 +204,7 @@ export const runDebugReplayTool = async (args: {
 };
 
 /** List recent events from the unified debugbar event buffer (NATS + realtime). */
-export const runDebugEventsTool = async (args: {
-  url?: string;
-  token?: string;
-  limit?: number;
-  subject?: string;
-}): Promise<string> => {
+export const runDebugEventsTool = async (args: DebugEventsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const params = new URLSearchParams();
@@ -168,12 +218,7 @@ export const runDebugEventsTool = async (args: {
 };
 
 /** Publish a probe event through the app's NATS connection. */
-export const runDebugEventPublishTool = async (args: {
-  url?: string;
-  token?: string;
-  subject: string;
-  payload?: unknown;
-}): Promise<string> => {
+export const runDebugEventPublishTool = async (args: DebugEventPublishArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     if (!args.subject || args.subject.trim() === "") {
@@ -195,14 +240,7 @@ export const runDebugEventPublishTool = async (args: {
  * per-event aggregates. Requires the app to wire `data.nova` into its
  * debugbar; otherwise the response carries an `enabled: false` hint.
  */
-export const runDebugNovaEventsTool = async (args: {
-  url?: string;
-  token?: string;
-  limit?: number;
-  name?: string;
-  direction?: string;
-  clear?: boolean;
-}): Promise<string> => {
+export const runDebugNovaEventsTool = async (args: DebugNovaEventsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     if (args.clear === true) {
@@ -221,10 +259,7 @@ export const runDebugNovaEventsTool = async (args: {
 };
 
 /** System profile: CPU/RSS/heap/event-loop charts + request totals. */
-export const runDebugSystemTool = async (args: {
-  url?: string;
-  token?: string;
-}): Promise<string> => {
+export const runDebugSystemTool = async (args: DebugTargetArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const stats = await debugbarFetch(target, "/system");
@@ -235,10 +270,7 @@ export const runDebugSystemTool = async (args: {
 };
 
 /** Published SDK clients with git tags + local state. */
-export const runDebugClientsTool = async (args: {
-  url?: string;
-  token?: string;
-}): Promise<string> => {
+export const runDebugClientsTool = async (args: DebugTargetArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const clients = await debugbarFetch(target, "/clients");
@@ -249,7 +281,7 @@ export const runDebugClientsTool = async (args: {
 };
 
 /** KT knowledge page (markdown) — how this app works, for fast onboarding. */
-export const runDebugKtTool = async (args: { url?: string; token?: string }): Promise<string> => {
+export const runDebugKtTool = async (args: DebugTargetArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const kt = (await debugbarFetch(target, "/kt")) as { markdown?: unknown };
@@ -266,15 +298,7 @@ export const runDebugKtTool = async (args: { url?: string; token?: string }): Pr
  * SQLite-persisted history (`persisted: true`), filterable by minimum level,
  * text search and correlated trace id.
  */
-export const runDebugLogsTool = async (args: {
-  url?: string;
-  token?: string;
-  limit?: number;
-  level?: "debug" | "info" | "warn" | "error";
-  q?: string;
-  traceId?: string;
-  persisted?: boolean;
-}): Promise<string> => {
+export const runDebugLogsTool = async (args: DebugLogsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const params = new URLSearchParams();
@@ -295,11 +319,7 @@ export const runDebugLogsTool = async (args: {
  * system gauges and app counters. Set `format: "prometheus"` for the raw
  * Prometheus exposition text (what a Grafana scrape would pull).
  */
-export const runDebugMetricsTool = async (args: {
-  url?: string;
-  token?: string;
-  format?: "json" | "prometheus";
-}): Promise<string> => {
+export const runDebugMetricsTool = async (args: DebugMetricsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     if (args.format === "prometheus") {
@@ -324,11 +344,7 @@ export const runDebugMetricsTool = async (args: {
  * (heap/RSS slopes with R² gating, event-loop saturation, request-drain).
  * With `gc: true`, forces a full GC first and reports freed memory.
  */
-export const runDebugDiagnosticsTool = async (args: {
-  url?: string;
-  token?: string;
-  gc?: boolean;
-}): Promise<string> => {
+export const runDebugDiagnosticsTool = async (args: DebugDiagnosticsArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     if (args.gc === true) {
@@ -343,10 +359,7 @@ export const runDebugDiagnosticsTool = async (args: {
 };
 
 /** Application/process state snapshot: runtime, memory, env names, features. */
-export const runDebugStateTool = async (args: {
-  url?: string;
-  token?: string;
-}): Promise<string> => {
+export const runDebugStateTool = async (args: DebugTargetArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     const result = await debugbarFetch(target, "/state");
@@ -361,19 +374,7 @@ export const runDebugStateTool = async (args: {
  * traces older than the in-memory ring. With an `id`, returns one fully
  * reconstructed trace (spans included).
  */
-export const runDebugHistoryTool = async (args: {
-  url?: string;
-  token?: string;
-  id?: string;
-  limit?: number;
-  q?: string;
-  method?: string;
-  status?: string;
-  error?: boolean;
-  minMs?: number;
-  since?: number;
-  until?: number;
-}): Promise<string> => {
+export const runDebugHistoryTool = async (args: DebugHistoryArgs): Promise<string> => {
   try {
     const target = resolveDebugbarTarget(args.url, args.token);
     if (args.id) {

@@ -106,16 +106,13 @@ export const createNativeIngress = (
   if (!ffiIng) return null;
   const L = resolveLayout();
   const addon = getNative();
-  if (!addon || typeof (addon as { Ingress?: unknown }).Ingress !== "function") return null;
+  if (!addon || typeof addon.Ingress !== "function") return null;
 
-  let instance: { ingressInnerPtr(): bigint };
+  // The instance variable exists only to keep the napi object GC-reachable for
+  // the ingress lifetime; `destroy()` drops it.
+  let instance: { ingressInnerPtr(): bigint } | undefined;
   try {
-    // Cast ONLY the constructor accessor — `new addon(...)` would construct the
-    // module (not a constructor); `new IngressCtor(...)` constructs the napi class.
-    const IngressCtor = (
-      addon as unknown as { Ingress: new (o: unknown) => { ingressInnerPtr(): bigint } }
-    ).Ingress;
-    instance = new IngressCtor(options);
+    instance = new addon.Ingress(options);
   } catch {
     return null;
   }
@@ -270,7 +267,7 @@ export const createNativeIngress = (
     needsIp: rateEnabled || trustEnabled,
     destroy() {
       // The napi instance is GC'd when the closure drops; nothing else to free.
-      instance = undefined as unknown as { ingressInnerPtr(): bigint };
+      instance = undefined;
     },
   };
 };

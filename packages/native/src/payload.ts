@@ -15,6 +15,7 @@ import {
 } from "node:zlib";
 import { bunGzipSync, bunSha1Base64 } from "./bun";
 import { isFfiActive } from "./ffi";
+import type { FfiSurface } from "./ffi/types";
 import { nativeFor } from "./runtime";
 import { fromBytes, toBytes, toPlain, toStr } from "./util";
 
@@ -291,7 +292,9 @@ export const wsAcceptKey = (key: string): string => {
   if (n) {
     // C-ABI `cstring` ARG takes the raw key string (zero JS encode); NAPI bytes.
     if (isFfiActive()) {
-      return (n as unknown as { wsAcceptKey(k: string): string }).wsAcceptKey(key);
+      // The FFI transport deliberately diverges from the NAPI signature
+      // (string in / string out vs bytes in / bytes out).
+      return (n as unknown as Pick<FfiSurface, "wsAcceptKey">).wsAcceptKey(key);
     }
     return toStr(n.wsAcceptKey(toBytes(key)));
   }

@@ -29,7 +29,10 @@ export const validateSchema = async (
   if (schema.query) {
     const query = parseQueryFromURL(req.url);
     // Plain assignment through the ctx.query SETTER (~8x the old
-    // Object.defineProperty on this hot path).
+    // Object.defineProperty on this hot path). The cast bridges the documented
+    // contract split: with a query schema the setter stores the validated
+    // grouped record; without one ctx.query is the URLSearchParams facade
+    // (docs/router.md). Do NOT hand schema-validated handlers `.get` calls.
     ctx.query = query as unknown as URLSearchParams;
     await validateAsync(schema.query as AnySchema, query, "query");
   }

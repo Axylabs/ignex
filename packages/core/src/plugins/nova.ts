@@ -35,9 +35,11 @@
  * emitToUser("u-42", "order.update", { id: "o-1" });
  * ```
  */
+
 import type { IgnexContext } from "../http/context";
 import type { HookFn } from "../lifecycle/hooks";
 import type { IgnexPlugin } from "../lifecycle/plugin";
+import { USER_KEY } from "../security/auth";
 
 /** Identity metadata nova attaches to a connected client. */
 export interface NovaClientMeta {
@@ -235,40 +237,69 @@ export const novaMissingError = (): Error =>
       "novaPlugin() entry from your app config.",
   );
 
+/** Map the authenticated user to a nova client record (`false` → reject). */
+const userToNovaRecord = (user: unknown): NovaAuthResult => {
+  if (user === undefined || user === null) return false;
+  const record = user as Record<string, unknown>;
+  const id = typeof record.id === "string" ? record.id : undefined;
+  const userId =
+    typeof record.sub === "string"
+      ? record.sub
+      : typeof record.userId === "string"
+        ? record.userId
+        : undefined;
+  const groups = Array.isArray(record.groups)
+    ? (record.groups as unknown[]).filter((g): g is string => typeof g === "string")
+    : undefined;
+  return {
+    ...(id !== undefined ? { id } : {}),
+    ...(userId !== undefined ? { userId } : {}),
+    ...(groups !== undefined && groups.length > 0 ? { groups } : {}),
+    meta: record,
+  };
+};
+
 /**
  * Bridge an ignex auth hook (e.g. `jwtAuth({ secret })`) to nova's
- * `authenticate`: the hook's resolved claims (or `null` → reject) become the
- * client identity nova records. The claims' `sub`/`userId`/`groups`/`id`
- * fields (when present) seed the client record the events layer uses.
+ * `authenticate`: the hook's resolved claims (or rejection) become the client
+ * identity nova records. The claims' `sub`/`userId`/`groups`/`id` fields
+ * (when present) seed the client record the events layer uses.
  *
- * The hook receives an ignex context, so this adapter synthesizes the minimal
- * context nova's flow needs (the raw `Request` + a `state` bag for `setUser`).
+ * The hook receives a minimal ignex context: the raw `Request` views
+ * (headers/url/method/path/request id), a REAL Map-backed `state` so
+ * `setUser`/`ctx.setState` work exactly as they do on the request path, and
+ * the standard hook contract — both `HookResult` shapes (`{ok, response}` /
+ * `{ok, ctx}`) and a bare halting `Response` are treated as rejection.
  */
 export const novaAuthFromHook =
   (hook: HookFn) =>
   async (req: Request): Promise<NovaAuthResult> => {
-    const ctx = { req, state: {} } as unknown as IgnexContext;
+    const state = new Map<string | symbol, unknown>();
+    const url = new URL(req.url);
+    const ctx = {
+      req,
+      headers: req.headers,
+      url,
+      method: req.method,
+      path: url.pathname,
+      requestId: req.headers.get("x-request-id") ?? undefined,
+      state,
+      setState: (key: string | symbol, value: unknown): void => {
+        state.set(key, value);
+      },
+      getState: <T>(key: string | symbol): T | undefined => state.get(key) as T | undefined,
+    } as IgnexContext;
     const result = await hook(ctx);
     if (result instanceof Response) return false;
-    const user = (ctx as { state?: { user?: unknown } }).state?.user;
-    if (user === undefined || user === null) return false;
-    const record = user as Record<string, unknown>;
-    const id = typeof record.id === "string" ? record.id : undefined;
-    const userId =
-      typeof record.sub === "string"
-        ? record.sub
-        : typeof record.userId === "string"
-          ? record.userId
-          : undefined;
-    const groups = Array.isArray(record.groups)
-      ? (record.groups as unknown[]).filter((g): g is string => typeof g === "string")
-      : undefined;
-    return {
-      ...(id !== undefined ? { id } : {}),
-      ...(userId !== undefined ? { userId } : {}),
-      ...(groups !== undefined && groups.length > 0 ? { groups } : {}),
-      meta: record,
-    };
+    if (
+      result !== undefined &&
+      result !== null &&
+      typeof result === "object" &&
+      "ok" in (result as { ok?: unknown })
+    ) {
+      if ((result as { ok: boolean }).ok !== true) return false;
+    }
+    return userToNovaRecord(state.get(USER_KEY));
   };
 
 /**

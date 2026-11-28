@@ -43,6 +43,7 @@ import type { IgnexContext } from "../http/context";
 import type { IgnexRouter } from "../http/router";
 import { bootOrigin } from "../http/serve-boot";
 import type { IgnexPlugin } from "../lifecycle/plugin";
+import { HTTPError } from "../platform/http-errors";
 import { maskCredentials } from "../platform/redact";
 
 /** Options for {@link debugbar}. */
@@ -466,10 +467,7 @@ export const debugbar = (options: DebugbarOptions = {}): IgnexPlugin => {
       }
       // Record the error's REAL status (validation 422 ≠ crash 500 — keeps
       // status-family filters and AI summaries truthful).
-      const status =
-        typeof (error as unknown as { status?: unknown }).status === "number"
-          ? (error as unknown as { status: number }).status
-          : 500;
+      const status = error instanceof HTTPError ? error.status : 500;
       return finalizeAndStore(state, revisions, trace, {
         status,
         responseHeaders: null,

@@ -245,7 +245,7 @@ export function createLazyBody(req: Request, opts: LazyBodyOptions = {}): LazyBo
                   utf8.decode(await readBodyBounded(req, limits.maxFormBytes));
             const fd = new FormData();
             for (const [name, value] of formPairs(text)) fd.append(name, value);
-            return fd as unknown as FormData;
+            return fd;
           }
 
           // Known-length multipart keeps Bun's direct request parser. A
@@ -254,7 +254,7 @@ export function createLazyBody(req: Request, opts: LazyBodyOptions = {}): LazyBo
           // buffer without the route's cap or reject a valid streamed body.
           const contentLength = req.headers.get("content-length");
           if (contentLength !== null && contentLength.trim() !== "") {
-            return (await req.formData()) as unknown as FormData;
+            return await req.formData();
           }
           const bytes = await readBodyBounded(req, limits.maxFormBytes);
           const boundedReq = new Request(req.url, {
@@ -262,7 +262,7 @@ export function createLazyBody(req: Request, opts: LazyBodyOptions = {}): LazyBo
             headers: { "content-type": req.headers.get("content-type") ?? "" },
             body: new Blob([bytes as Uint8Array<ArrayBuffer>]),
           });
-          return (await boundedReq.formData()) as unknown as FormData;
+          return await boundedReq.formData();
         } catch (err) {
           if (err instanceof BodyParseError) throw err;
           throw new BodyParseError("Invalid form/multipart body", 400);

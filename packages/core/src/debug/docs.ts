@@ -9,7 +9,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { listAllDocs } from "./kt";
+import { listAllDocs } from "./kt-docs";
 import { renderMarkdownHtml } from "./markdown";
 import type { DocPayload } from "./types";
 
