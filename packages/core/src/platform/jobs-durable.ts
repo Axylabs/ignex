@@ -74,8 +74,18 @@ export interface DurableJobQueue {
   readonly running: number;
 }
 
-/** Exponential backoff for retries (mirrors `withRetry`'s 100ms base). */
-const backoffFor = (attempt: number): number => 100 * 2 ** (attempt - 1);
+/** Retry backoff floor for misconfigured `maxAttempts`: an unbounded
+ * `100 * 2^attempt` reaches ~5.7e19 ms at attempt 60 — the job would silently
+ * never run again. One hour is the practical ceiling for a retry delay. */
+const MAX_BACKOFF_MS = 3_600_000;
+
+/** Payload byte cap: the store rewrites the WHOLE job map on every mutation,
+ * so an unbounded payload (HTTP-derived, the advertised use) turns each
+ * further enqueue into full-map write amplification — a disk/CPU DoS. */
+const MAX_PAYLOAD_BYTES = 1_000_000;
+
+/** Exponential backoff for retries (mirrors `withRetry`'s 100ms base), capped. */
+const backoffFor = (attempt: number): number => Math.min(MAX_BACKOFF_MS, 100 * 2 ** (attempt - 1));
 
 /**
  * Create a durable background job queue.
@@ -200,6 +210,22 @@ export const createDurableJobQueue = (options: DurableJobQueueOptions): DurableJ
 
   return {
     async enqueue(spec) {
+      if (spec.payload !== undefined) {
+        let payloadBytes = 0;
+        try {
+          payloadBytes = JSON.stringify(spec.payload).length;
+        } catch {
+          throw new TypeError(
+            "durable job payload must be JSON-serializable (it persists through the job store)",
+          );
+        }
+        if (payloadBytes > MAX_PAYLOAD_BYTES) {
+          throw new TypeError(
+            `durable job payload exceeds the ${MAX_PAYLOAD_BYTES}-byte cap ` +
+              `(${payloadBytes} bytes) — store large blobs out-of-band and pass a reference`,
+          );
+        }
+      }
       const job: StoredJob = {
         id: newJobId(),
         name: spec.name,

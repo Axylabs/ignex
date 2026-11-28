@@ -11,14 +11,7 @@
  *   - `rateLimit` never collapses ALL traffic into one shared "anonymous"
  *     bucket when client IP detection is unavailable.
  */
-import {
-  basicAuth,
-  createApp,
-  createSessionManager,
-  rateLimit,
-  session,
-  signCookie,
-} from "@ignex/core";
+import { basicAuth, createApp, rateLimit, session, signCookie } from "@ignex/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => {
@@ -91,27 +84,8 @@ describe("session tampered-cookie handling", () => {
   });
 });
 
-describe("session secret strength", () => {
-  it("rejects short secrets in production", async () => {
-    await withNodeEnv("production", async () => {
-      expect(() => createSessionManager({ secret: "s3cret" })).toThrow(/16 characters/);
-    });
-  });
-
-  it("rejects the known dev default secret in production", async () => {
-    await withNodeEnv("production", async () => {
-      expect(() => createSessionManager({ secret: "dev-secret-change-me" })).toThrow(/dev default/);
-    });
-  });
-
-  it("accepts a strong secret in production", async () => {
-    await withNodeEnv("production", async () => {
-      expect(() =>
-        createSessionManager({ secret: "correct-horse-battery-staple-9" }),
-      ).not.toThrow();
-    });
-  });
-});
+// The session-manager secret gate is pinned by secret-gates.test.ts; not
+// repeated here.
 
 describe("basicAuth fail-closed base64", () => {
   it("halts with 401 (and never calls verify) on malformed base64", async () => {

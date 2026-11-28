@@ -22,13 +22,22 @@ export const silentLogger: Logger = {
   time: (_, fn) => fn(),
 };
 
-/** Console logger with emoji prefixes and structured metadata. */
+/**
+ * Console logger with emoji prefixes and structured metadata.
+ *
+ * Quiet by default: `info` (per-phase progress, per-route artifacts, object
+ * dumps) and `time` (phase timings) print only under `--verbose` — a dev
+ * loop otherwise scrolls dozens of `ℹ️`/`⏱️` lines per rebuild. The CLI's
+ * own `step`/`success` lines carry the default progress; `warn`/`error`
+ * (actionable diagnostics — e.g. the `IGN_ERRORS_EXPOSED` build warning)
+ * ALWAYS print.
+ */
 export const consoleLogger = (verbose = false): Logger => ({
   debug(msg, meta) {
     if (verbose) console.log(`[debug] ${msg}`, meta ?? "");
   },
   info(msg, meta) {
-    console.log(`ℹ️  ${msg}`, meta ?? "");
+    if (verbose) console.log(`ℹ️  ${msg}`, meta ?? "");
   },
   warn(msg, meta) {
     console.warn(`⚠️  ${msg}`, meta ?? "");
@@ -37,6 +46,7 @@ export const consoleLogger = (verbose = false): Logger => ({
     console.error(`❌ ${msg}`, meta ?? "");
   },
   time(label, fn) {
+    if (!verbose) return fn();
     const t0 = performance.now();
     const result = fn();
     const elapsed = (performance.now() - t0).toFixed(2);

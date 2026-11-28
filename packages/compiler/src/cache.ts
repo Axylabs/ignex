@@ -93,8 +93,11 @@ import { projectPath } from "./utils/path";
  * 0.9.29–0.9.31 — canonical/embedded OpenAPI, typed method-aware clients,
  * plugin routes, app-scoped caches, default hooksDir, opt-in native routes,
  * and fail-closed unresolved dependencies. 0.9.32 keeps castrum external;
- * 0.9.33 adds AOT header caps and preserves handler timeouts. */
-export const COMPILER_CACHE_VERSION = "0.9.33";
+ * 0.9.33 adds AOT header caps and preserves handler timeouts. 0.9.34 changes
+ * linker externalization policy (absent @ignex/nova family is silently
+ * externalized — no IGN_LINK_FAILED diagnostic) and AOT boot init ordering.
+ * */
+export const COMPILER_CACHE_VERSION = "0.9.34";
 
 const CACHE_FILE = ".ignex-cache.json";
 

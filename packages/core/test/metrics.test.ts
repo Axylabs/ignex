@@ -60,16 +60,8 @@ describe("createMetrics", () => {
 });
 
 describe("metricsPlugin", () => {
-  it("registers /metrics on a real router", async () => {
-    const { createRouter } = await import("@ignex/core");
-    const router = createRouter().get("/health", () => new Response("ok"));
-    const app = createApp({
-      plugins: [metricsPlugin({ path: "/metrics" })],
-      router,
-      handler: () => new Response("ok"),
-    });
-    expect(app).toBeDefined();
-  });
+  // Route registration itself is proven below ("requires the exact
+  // configured bearer token" hits /metrics); no build-and-exists test needed.
 
   it("metrics are recorded across a handled request", async () => {
     const m = createMetrics();

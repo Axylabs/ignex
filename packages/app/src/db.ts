@@ -1,5 +1,5 @@
 import { createConnection } from "node:net";
-import type { IgnexPlugin } from "@ignex/core";
+import { type IgnexPlugin, maskCredentials } from "@ignex/core";
 import { debugQuery, instrumentMongoClient } from "@ignex/core/debug";
 import { createMongoToolkit, defineCollections } from "@ignex/ninox";
 import { env } from "./config/env.js";
@@ -108,8 +108,10 @@ export const dbPlugin = (): IgnexPlugin => {
     async init() {
       if (target && !(await probeMongo(target.host, target.port))) {
         if (configuredUrl) {
+          // Userinfo-masked: DB_PRIMARY/MONGO_URL usually embeds
+          // `user:password@host` and this message lands in boot logs.
           throw new Error(
-            `MongoDB not reachable at ${target.host}:${target.port} (${configuredUrl})`,
+            `MongoDB not reachable at ${target.host}:${target.port} (${maskCredentials(configuredUrl)})`,
           );
         }
         console.warn(

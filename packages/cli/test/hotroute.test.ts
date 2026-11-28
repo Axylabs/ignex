@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { runHotRoute } from "../src/commands/hotroute.js";
-import { findCommand } from "../src/commands/registry.js";
 import {
   hotCacheTemplate,
   hotDelTemplate,
@@ -163,7 +162,7 @@ describe("runHotRoute target layout", () => {
   });
 
   test("exposes the hotroute command with its flags", async () => {
-    expect(findCommand("hotroute")).toBeDefined();
+    // Registry presence is pinned by registry.test.ts; not repeated here.
     // Flags come from the typed citty args definition (loaded lazily).
     const { loadCommand } = await import("../src/commands/loaders.js");
     const cmd = await loadCommand("hotroute");

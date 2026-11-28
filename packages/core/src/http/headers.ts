@@ -12,6 +12,7 @@
 import type { ElysiaCookie } from "../types";
 import { serializeCookie } from "./cookies";
 import { applyInitHeaders, sanitizeHeaderValue, withBody } from "./finalize";
+import { assertSafeRedirectTarget } from "./redirect-guard";
 
 /**
  * The accumulated response mutations carried on the request context (`ctx.set`):
@@ -300,7 +301,15 @@ export const applySet = (
     // paths), while relative redirects are the common case (`/login`, `/home`)
     // — matches `ctx.redirect()`. Setting the Location header directly is
     // runtime-agnostic (matches Fastify).
-    return new Response(null, { status: status ?? 302, headers: { location: redirect } });
+    //
+    // The same open-redirect guard `ctx.redirect()` applies guards this
+    // parallel writer too: `ctx.set.redirect = userValue` previously emitted
+    // `javascript:` / protocol-relative targets raw (the guard at the
+    // `ctx.redirect` helper never saw the accumulator value). Unsafe targets
+    // throw UnsafeRedirectError → the error pipeline's 400, exactly like the
+    // `ctx.redirect()` path.
+    const safeRedirect = assertSafeRedirectTarget(redirect);
+    return new Response(null, { status: status ?? 302, headers: { location: safeRedirect } });
   }
 
   // Header/cookie-only mutations (no status change): mutate the response's

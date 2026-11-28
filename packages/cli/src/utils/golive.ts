@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { loadConfig } from "./config.js";
 import { listSecretVars, parseEnvAssignments, unfilledSecretKeys } from "./env-fill.js";
 import { exists, readTextFile } from "./fs.js";
+import { sanitizeServiceName } from "./validate-deploy.js";
 
 /** Status of one go-live check. */
 export type GoliveStatus = "pass" | "warn" | "fail";
@@ -68,12 +69,21 @@ const PROBE_TIMEOUT_MS = 2000;
 export function resolveProjectName(root: string): string {
   try {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name?: string };
-    if (typeof pkg.name === "string" && pkg.name.length > 0) return pkg.name;
+    if (typeof pkg.name === "string" && pkg.name.length > 0) {
+      // The name becomes the systemd unit FILENAME and interpolates into the
+      // root-run deploy scripts — a repo-controlled `/etc/...` or
+      // shell-metachar name must never reach a template. Scoped npm names
+      // sanitize (`@acme/api` → `acme_api`); names that sanitize to nothing
+      // fall back to the directory basename (also sanitized below), keeping
+      // `ignex ship --check` non-fatal on weird-but-harmless repos.
+      const sanitized = sanitizeServiceName(pkg.name);
+      if (sanitized.length > 0) return sanitized;
+    }
   } catch {
     // no/unreadable package.json — fall through to the directory name
   }
   const base = root.split(/[\\/]/).filter(Boolean).pop() ?? "ignex-app";
-  return base;
+  return sanitizeServiceName(base) || "ignex-app";
 }
 
 /**

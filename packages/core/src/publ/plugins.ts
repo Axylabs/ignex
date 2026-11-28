@@ -55,6 +55,11 @@ export {
   novaMissingError,
   novaPlugin,
 } from "../plugins/nova";
+export type { IdTokenClaims, OidcOptions, VerifyIdTokenOptions } from "../plugins/oidc";
+export {
+  oidc,
+  verifyIdToken,
+} from "../plugins/oidc";
 export { type OpenAPIOptions, type OpenAPIProvider, openapi } from "../plugins/openapi";
 export type { RateLimitOptions, RateLimitStore } from "../plugins/ratelimit";
 export { rateLimit } from "../plugins/ratelimit";

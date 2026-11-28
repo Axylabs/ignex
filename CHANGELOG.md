@@ -6,6 +6,232 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Enterprise hardening round 3.** The identity/audit tier:
+  - **OIDC sign-in** (`oidc()`): full authorization-code + PKCE (S256) flow —
+    discovery (or pinned endpoints/static JWKS), state cookie (signed,
+    short-TTL, spent on use), token exchange, ID-token verification via
+    WebCrypto (RS256/PS256/ES256, iss/aud/exp/nonce), claims→user mapping,
+    and an `onSuccess` hook for the session-rotate fixation defense. The
+    verifier is exported (`verifyIdToken`) so other channels reuse the
+    pinning-tested path. Hermetically testable via `fetchImpl` injection.
+  - **Security-audit event spine**: one sync, redacted, throw-contained
+    dispatch (`emitSecurityEvent`) wired into every halt point — auth 401,
+    RBAC denial (with subject), CSRF origin/token rejects, session tamper,
+    rate-limit trips, cross-origin WS denials. `securityAudit()` installs a
+    console-JSON or custom sink for SIEM shippers; no sink = zero cost.
+  - **Webhook signatures** (`signWebhook`/`verifyWebhook`): Stripe-style
+    `t=,v1=` envelopes, constant-time compare, provider rotation support,
+    bounded replay window.
+  - **Encryption-at-rest** (`createSealer`): AEAD-sealed text values with
+    context domain separation and a key-rotation ring, over the same
+    secret-strength gate as every other credential factory.
+  - **Session policy bounds**: `idleSeconds` (max inactivity on the signed
+    envelope's write time), `absoluteSeconds` (hard lifetime ceiling rolling
+    cannot extend), and `bumpVersion()` (logout-everywhere; legacy
+    version-less envelopes are accepted until natural expiry — upgrades never
+    mass-logout).
+  - **Wire-level security guardrails**: cross-origin WebSocket upgrades are
+    rejected 403 before the handshake (presented-Origin same-origin check;
+    header-less allowed by default since Bun/native clients omit it —
+    `allowMissingOrigin: false` for strict deployments); route `consumes`
+    allowlists reject confused media types with 415 before the handler;
+    `healthProbe({ detailToken })` gates failing-check error details behind
+    a bearer token (production advisory recommends it); the rate limiter keys
+    AUTHENTICATED requests by subject (`key: "auto"` default — one quota per
+    identity across devices; `key: "ip"` restores the historic behavior).
+  - **CI/supply-chain**: nightly registry-addon parity lane (exercises the
+    npm-installed castrum binaries, non-blocking), advisory-expiry gate in
+    `check:consistency` (`ignoreUntil`/`effectiveUntil` windows that passed
+    now fail the gate), a fast-check fuzz lane for the pure parsers (cookie,
+    redirect classifier, SSE sanitizer, header sanitizer) wired into
+    `verify:full`, and an operator-facing production-hardening guide on the
+    docs site.
+
+### Changed
+
+- **RBAC permission matching fails closed on empty strings.**
+  `permissionMatches("", "")` used to return true (an empty requirement equals
+  an empty grant through the exact-match fallback), so a hostile credential
+  carrying an empty-string permission claim satisfied a `can("")` guard. Empty
+  requirements/grants now never match, trailing/leading/inner stars are exact
+  strings (no prefix widening), and the negative directions are pinned in
+  `rbac.test.ts`.
+
+- **Test-suite consolidation pass: duplicates removed, adversarial coverage
+  added.** ~30 duplicated tests were collapsed into their owning domain files
+  (lifecycle halt/replace semantics, malformed-JSON/413 body bounds, cookie
+  DoS caps, the secret-strength gate matrix — now all in
+  `secret-gates.test.ts`, error envelopes, TypeBox interop, nativePreflight
+  fail-closed, app-level session/proxy/upload journeys), tautologies replaced
+  with structural assertions (the knowledge-markdown snapshot became section +
+  table pins, the debugbar icon "non-empty union" guard stays because the
+  other icon tests pass vacuously without it), and the wall-clock rate-limiter
+  timing test was dropped. New coverage where it matters: forged-header JWT
+  attacks (alg=none, cross-family HS↔EdDSA confusion, non-string/omitted
+  alg, broken structure), hostile vary-header cache-key collisions, encoded
+  path traversal through the routed static path (with a positive control so
+  the guard cannot pass vacuously), request `Content-Encoding` smuggling
+  bounds, template autoescape opt-out semantics, and a wire-level
+  `security-wire.test.ts` against the compiled matrix server: security
+  headers on 404/500, `x-request-id` echo/uniqueness/replacement over the
+  socket, session-tamper rejection, oversize multipart 413, and SSE
+  never-compressed. The matrix fixture now wires `requestId()` like the
+  scaffold does. A snapshot file (`knowledge-markdown`) is deleted; no
+  pinning-test paths moved, so `docs/ai/maintaining.md` rows stay valid (one
+  stale pointer — the 304/412 conditional suite — was corrected to
+  `native.test.ts`).
+
+- **Developer experience pass: the dev loop stops fighting itself.**
+  `ignex dev` no longer restarts the server on changes that cannot affect the
+  build: SQLite write-ahead sidecars (`data/auth.db-wal` and friends — the
+  auth/jobs stores touch them continuously, which under ordinary session
+  traffic restarted the server **29 times in 15 seconds**, forever) are
+  ignored, and an incremental-cache hit now means "keep the running server"
+  instead of "bounce it anyway". `.env` edits restart the child WITHOUT a
+  rebuild (env never affects build output) with a short post-spawn grace so
+  the auth module's own key bootstrap doesn't self-trigger, and a crash whose
+  cause is a held port prints ONE message and waits instead of five full
+  boot-failure panels. Measured after: **0 restarts** under the same traffic
+  that previously produced 29; rebuild→respawn ≈ 0.3 s.
+- **Compiler output is quiet by default.** A dev build scrolled dozens of
+  `ℹ️` object dumps, per-route artifact lines and `⏱️` phase timings — the
+  default is now the CLI's own three progress lines; `--verbose` restores the
+  full trace and `warn`/`error` diagnostics always print. The linker also
+  stopped warning about absent optional peers whose absence is normal (the
+  `@ignex/nova` family — core imports them lazily and only when the feature
+  runs), so a scaffold without realtime no longer boots with a red
+  `IGN_LINK_FAILED`; genuinely missing dependencies (castrum, ioredis,
+  nodemailer, …) keep their warning. Cache versions bumped
+  (`COMPILER_CACHE_VERSION` 0.9.34, `MODULES_CACHE_VERSION` 17).
+- **Error envelopes carry `x-request-id`.** The terminal fault report already
+  printed a request id, but the wire response didn't — a client-side 500 had
+  no way to find its server-side report. Error responses now stamp the id
+  (framework-generated or request-id-plugin-assigned); when the request
+  context carries none (the specialized AOT contexts omit it unless the route
+  uses it), a correlation id is synthesized so the header and the fault
+  report always agree. Context-less calls keep the zero-alloc pre-baked 500.
+- **First-day scaffolding flow.** `ignex create` next steps now lead with
+  `bun run dev` and move `setup.sh` (machine provisioning: git/docker/caddy)
+  to "later, before deploying" — it used to be step two, before the app had
+  ever run. The scaffold README matches, documents the harmless
+  `Blocked 1 postinstall` on `@ignex/castrum` (prebuilt binaries; optional
+  `bun pm trust`), and `ignex doctor` detects + explains that state.
+- **Env advisories print once.** `ignex dev` reported unset-optional env vars
+  in the CLI, then the spawned server repeated the same advisory (and a
+  rebuild repeated it again) — every fresh scaffold booted with the same
+  warning 2–3×. The dev CLI's report is canonical now; the spawned server
+  and the CLI's own env-module imports stay quiet behind `IGNEX_ENV_QUIET`.
+  Standalone boots report exactly as before.
+
+- **Hardening round two: the secret-strength gate now covers every credential
+  factory.** The session manager has rejected short and known-dev-default
+  secrets outside explicit local development since the first hardening pass;
+  the JWT (HS256 + Ed25519 private key), signed-cookie, CSRF (both the
+  low-level `createCsrf` and the `createCsrfGuard` hook) and AEAD factories
+  kept accepting anything non-empty — so `JWT_SECRET=secret` silently booted a
+  forgeable-claims production service. All of them now apply the same gate
+  (16 chars/bytes floor, known dev defaults refused, `NODE_ENV` unset counts
+  as strict) with the same `IGNEX_ALLOW_WEAK_SECRET=1` escape hatch.
+  **Migration:** generate real secrets (`openssl rand -hex 32`).
+- **RBAC zero-argument guards fail CLOSED.** `hasRole()` / `can()` /
+  `canAll()` with an empty requirement list (an unspread config array, an
+  empty database result) used to degrade to bare authentication — every
+  authenticated user passed. "Any of an empty set" is unsatisfiable, so they
+  now 403 authenticated users and 401 anonymous ones. Use
+  `requireAuthenticated` for the explicit auth-only guard.
+- **Session cookies turn `Secure` in the unwired staging shape.** The default
+  applied `Secure` for `NODE_ENV=production` or https requests; a staging
+  deploy (`bun dist/__server.js`, no environment wiring) behind a
+  TLS-terminating proxy now also gets `Secure`. An explicit
+  `cookieOptions.secure` still wins.
+- **The debug dashboard requires a token by default.** An UNSET `token`
+  auto-generates an ephemeral one and the boot line prints the one-shot
+  `?token=` handshake URL (constant-time validate → HttpOnly cookie →
+  redirect). Previously the observatory — request traces, bodies, metrics,
+  replay, realtime event injection — served open whenever debug mode was on.
+  `token: ""` deliberately restores the open gate (loopback-only setups);
+  scripted/MCP access uses the `x-debugbar-token` header (the MCP debugger
+  stopped leaking the token into URLs).
+- **The observatory persists REDACTED credentials.** `authorization`/`cookie`
+  and friends were stored verbatim into `observatory.db` (7-day retention,
+  world-readable file, served back unredacted by `/api/history/:id`) and the
+  KT knowledge surface copied `DATABASE_URL` values — credentials and session
+  tokens — straight to the dashboard and every MCP debugging session. Headers
+  are now redacted at the SQLite boundary (the live in-memory ring keeps raw
+  values so replay stays faithful), the history detail handler redacts like
+  the live one, KT env values go through the credentials mask, the NATS URL
+  is masked in stats and the boot log, the database files tighten to
+  0600/0700, stored log messages collapse to single control-char-free lines
+  (log-injection guard), and the metrics route table evicts the
+  least-recently-seen series at its cap instead of refusing new ones (a
+  unique-404 flood can no longer blind the dashboard until restart).
+- **Deploy-artifact inputs are validated, fail-fast.** The systemd/compose/CI
+  generators interpolated repo-controlled values (`package.json` name,
+  `--domain`, `--user`, `--health-path`, `--deploy-host`, `--deploy-dir`)
+  unquoted into files operators run as root (`sudo ./deploy/install.sh`) or
+  commit to CI with repository secrets in scope — a crafted cloned repo could
+  inject shell or YAML. Every value now passes the same validators the
+  Caddyfile path already had; scoped npm names sanitize into valid unit names
+  (`@acme/api` → `acme_api`), ports must be integers 1-65535, and path/
+  host/user charsets exclude shell and YAML metacharacters.
+- **Secret env files are written mode 0600.** The CLI's own go-live checklist
+  said "mode 600" while `.env` fills, `.env.docker` (fresh Mongo credentials +
+  `SESSION_SECRET`) and the `.env.example`→`.env` copy all landed 0644. The
+  generated `.gitignore` (and this repo's) now also excludes `.env.docker` and
+  `deploy/env.production`.
+- **SSE frames are injection-safe.** CR/LF in `event`/`id` used to fabricate
+  additional SSE fields (`event: "x\ndata: fake"`), bare-CR data escaped the
+  line split, and a non-numeric `retry` emitted a malformed field. Field
+  values strip CR/LF (the Content-Disposition treatment), `data` splits on
+  CR-LF/CR/LF per the WHATWG grammar, and out-of-range `retry` values are
+  dropped.
+- **Reply-path and transport hygiene.** `ctx.set.redirect` now goes through
+  the same open-redirect guard as `ctx.redirect()` (`javascript:` and
+  protocol-relative targets throw → 400 instead of emitting raw); response
+  init headers (`ctx.json(data, { headers })`) strip control characters
+  instead of 500ing; cookie `domain`/`path` attributes reject `;`-smuggling;
+  the native preflight refuses the wildcard-origin + credentials combination
+  the JS `cors()` plugin already refuses; the lean native responder's pair
+  records are null-prototype (parser-contract parity — a plain object also
+  silently dropped `__proto__` keys); chunked uploads are bounded at the
+  route's `maxBytes` instead of the lazy body's 2 MiB form default; `readRequestCookie`
+  is byte-identical with the parser on bare tokens (a stray `foo` token no
+  longer masquerades as a session id).
+- **Platform hardening.** Durable-job payloads cap at 1 MB (the store rewrites
+  the whole map per mutation — unbounded HTTP-derived payloads were a write
+  amplification DoS), retry backoff caps at one hour (attempt 60 previously
+  computed a ~5.7e19 ms delay and the job silently never ran again), stored
+  `lastError` is clipped and credential-masked, `writeEnvKeys` rejects
+  newline-bearing values (dotenv line injection), `.env.example` renders a
+  blank value for secret vars with defaults, the redactor now also masks the
+  JSON shapes (`"password": "…"`) driver errors embed, and HTTP-cache `Vary`
+  key values are percent-encoded (a hostile `a: x|b=y` header could collide
+  with a victim's distinct header tuple). The reference app no longer accepts
+  client-supplied `roles` on `POST /auth/register` (self-promotion to admin)
+  and skips the fixed `admin`/`secret` seed in production.
+
+### Performance
+
+- **The security pre-hook chain stays synchronous.** The auth-flow, scheme
+  (basic/bearer/JWT) and RBAC guards, and the CSRF guard allocated a Promise
+  and burned 2–3 microtask ticks per request even though their steady-state
+  work is fully synchronous — one `async` hook anywhere pushed the entire
+  fused/interpreted pre-chain off the hook engine's sync fast path. All four
+  now branch on `instanceof Promise` (the session middleware's pattern) and
+  return synchronously when the verify is synchronous. The CSRF guard
+  additionally reuses the context's cached URL (no `new URL` per unsafe
+  request), parses allowlist origins at factory time, and memoizes
+  session-derived verify keys per sid in a bounded map; the session manager
+  hoists its `Secure` cookie-options variant to construction (no spread per
+  rolling request); JWT/cookie/CSRF/session verifies run over the
+  already-normalized keyring without re-validating and copying it per call;
+  the i18n middleware memoizes `Accept-Language` → locale in a bounded map;
+  the rate limiter writes its headers in place instead of copying the header
+  block and re-wrapping the Response per response; and the single-cookie
+  request read scans by index instead of splitting the whole header.
+
 ### Fixed
 
 - **CI: generated servers boot again where castrum is not resolvable.**

@@ -144,7 +144,10 @@ export const createHistoryDetailHandler =
   (deps: HandlerDeps) =>
   (id: string): Response => {
     const trace = deps.state.sink?.getTrace(id);
-    return trace ? json(trace) : json({ error: "not_found" }, 404);
+    // Same redaction the live detail handler applies — defense-in-depth for
+    // rows persisted before the storage-side redaction landed (and for any
+    // in-memory trace the sink hands back).
+    return trace ? json(redact(trace)) : json({ error: "not_found" }, 404);
   };
 
 /** `GET /api/logs` — structured log records (+ persisted mode, clamped). */

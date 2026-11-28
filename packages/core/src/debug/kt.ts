@@ -15,6 +15,7 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import type { IgnexRouter, RouteRegistration } from "../http/router";
+import { maskCredentials } from "../platform/redact";
 import { spanKindNames } from "./span-kind-names";
 import type {
   AppKnowledge,
@@ -90,7 +91,14 @@ const envSummary = (): Record<string, string> => {
   const keys = ["NODE_ENV", "PORT", "IGNEX_DEBUG", "IGNEX_NATIVE", "DATABASE_URL"];
   const out: Record<string, string> = {};
   for (const key of keys) {
-    if (process.env[key] !== undefined) out[key] = process.env[key] as string;
+    const value = process.env[key];
+    if (value !== undefined) {
+      // Values are masked (DATABASE_URL is typically `user:password@host`):
+      // the KT surface feeds both the dashboard AND every MCP debugging
+      // session — raw credentials must not reach either (matches the
+      // names-only contract `/api/state` already holds).
+      out[key] = maskCredentials(value);
+    }
   }
   return out;
 };

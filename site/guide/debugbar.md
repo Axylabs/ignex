@@ -253,10 +253,13 @@ debugbar({
 })
 ```
 
-With `token` set, the dashboard authenticates via a one-time
+The dashboard authenticates via a one-time
 `/__debugbar/?token=…` handshake: constant-time validation, an HttpOnly
 `Secure` cookie scoped to the mount, then a redirect to the token-less path
-— the token never persists in URLs, access logs, or referrers.
+— the token never persists in URLs, access logs, or referrers. Leaving
+`token` unset arms the gate with an ephemeral boot-generated token (the
+console prints the one-shot URL); `token: ""` restores the open gate for a
+loopback-only setup.
 
 ## Where to next
 

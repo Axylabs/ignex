@@ -29,12 +29,11 @@ import { DiagnosticCollector } from "../src/diagnostics";
 import { buildAsync, mergeOptions } from "../src/index";
 import { parseRouteFilename } from "../src/ir/lower";
 import { silentLogger } from "../src/logger";
-import { normalizeHttpMethod } from "../src/options";
 import { generateRouteTypes } from "../src/phases/artifacts/route-types";
 import { HELPER_SOURCES } from "../src/phases/codegen/helpers";
 import { hookIdent } from "../src/phases/codegen/identifiers";
 import { scanDirectory } from "../src/phases/discovery";
-import { escapeRegExp, pathRegexSource, wildcardNames } from "../src/utils/route-path";
+import { escapeRegExp, pathRegexSource } from "../src/utils/route-path";
 
 const tmp = (prefix: string) => mkdtempSync(join(tmpdir(), `ignex-sec-${prefix}-`));
 
@@ -256,22 +255,9 @@ describe("hostile/odd route filenames lower stably", () => {
     expect(parsed?.paramNames).toEqual(params);
   });
 
-  it("double method suffix keeps only the last as the method", () => {
-    const parsed = parseRouteFilename("thing.get.post.ts");
-    expect(parsed?.method).toBe("POST");
-    expect(parsed?.path).toBe("/thing.get");
-  });
-
-  it("method aliases normalize case-insensitively (del → DELETE)", () => {
-    expect(normalizeHttpMethod("del")).toBe("DELETE");
-    expect(normalizeHttpMethod("patch")).toBe("PATCH");
-    expect(normalizeHttpMethod("nope")).toBeUndefined();
-  });
-
-  it("wildcard extraction ignores non-word characters after *", () => {
-    expect(wildcardNames("/files/*path")).toEqual(["path"]);
-    expect(wildcardNames("/files/*")).toEqual([]);
-  });
+  // Double method suffixes, alias normalization, and wildcard-name
+  // extraction are pinned by ir.test.ts ("parseRouteFilename (file-based
+  // routing lowering)"); not repeated here.
 });
 
 describe("route-path regex construction", () => {

@@ -14,6 +14,7 @@
 import type { IgnexContext } from "../http/context";
 import { composeHooks, continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { MaybePromise } from "../types";
+import { emitSecurityEvent } from "./audit";
 import { type AuthUser, forbidden, getUser, unauthorized } from "./auth";
 
 /** `ctx.state` key holding the normalized role list (set by the rbac plugin). */
@@ -36,23 +37,50 @@ export interface SubjectResolver {
 }
 
 /** Resolve the authenticated user (claims) for a context. */
-export const resolveUser = async (
+export const resolveUser = (
   ctx: IgnexContext,
   opts: SubjectResolver = {},
-): Promise<AuthUser | null> => (opts.loadUser ? opts.loadUser(ctx) : (getUser(ctx) ?? null));
+): MaybePromise<AuthUser | null> => (opts.loadUser ? opts.loadUser(ctx) : (getUser(ctx) ?? null));
 
 /**
  * Build a guard from a predicate over the authenticated subject. Shared
  * skeleton behind `requireAuthenticated` / `hasRole` / `can` / `canAll`:
  * 401 when unauthenticated, 403 when the predicate fails, else continue.
+ *
+ * Sync-capable: the default subject read is a `ctx.state` Map lookup, so the
+ * guard returns synchronously and the pre-hook chain stays on the hook
+ * engine's sync fast path (the compiler emits these guards as module consts
+ * on compiled routes — a Promise per guarded request was pure overhead).
  */
 const guard =
   (authorize: (user: AuthUser, ctx: IgnexContext) => boolean): HookFn =>
-  async (ctx) => {
-    const user = await resolveUser(ctx);
-    if (user == null) return haltHook(unauthorized());
-    return authorize(user, ctx) ? continueHook(ctx) : haltHook(forbidden());
+  (ctx) => {
+    const resolved = resolveUser(ctx);
+    if (resolved instanceof Promise) {
+      return resolved.then((user) => finishGuard(ctx, user, authorize));
+    }
+    return finishGuard(ctx, resolved, authorize);
   };
+
+const finishGuard = (
+  ctx: IgnexContext,
+  user: AuthUser | null,
+  authorize: (user: AuthUser, ctx: IgnexContext) => boolean,
+): ReturnType<HookFn> => {
+  if (user == null) {
+    emitSecurityEvent("auth_failure", ctx, "rbac guard reached without a subject");
+    return haltHook(unauthorized());
+  }
+  if (authorize(user, ctx)) return continueHook(ctx);
+  emitSecurityEvent("authz_denied", ctx, "rbac guard denied", subjectOf(user));
+  return haltHook(forbidden());
+};
+
+/** The `sub` claim of an authenticated subject, when string-typed. */
+const subjectOf = (user: AuthUser | null): string | null => {
+  const sub = (user as { sub?: unknown } | null)?.sub;
+  return typeof sub === "string" && sub.length > 0 ? sub : null;
+};
 
 /**
  * Require an authenticated user (no role/permission check). 401 when absent.
@@ -66,8 +94,13 @@ export const requireAuthenticated: HookFn = guard(() => true);
  * and namespace wildcards on EITHER side (`users:*` requirement matches a
  * `users:read` grant, and a `users:*` grant satisfies a `users:read`
  * requirement). Requirement is first, grant second.
+ *
+ * Empty strings never match (fail-closed): `can("")` must not be satisfied
+ * by an empty permission claim, and no wildcard/star prefix is recognized —
+ * `users:rea*` is an exact string, not a prefix pattern.
  */
 export const permissionMatches = (requirement: string, grant: string): boolean => {
+  if (requirement.length === 0 || grant.length === 0) return false;
   if (requirement === "*" || grant === "*") return true;
   if (requirement.endsWith(":*")) {
     // Requirement is a namespace umbrella: grant must sit in that namespace.
@@ -105,10 +138,16 @@ const subjectGrants = (
  * // app template (boilerplate): withGuards(handler, { roles: ["admin"] })
  * // or as a hook: config.hooks = ["require-auth"] then can(...) in a wrapper
  * ```
+ *
+ * Zero arguments fail CLOSED (403 for every authenticated user): "any of an
+ * empty requirement list" is unsatisfiable, and the previous fail-open
+ * behavior silently degraded to bare authentication when a spread list came
+ * back empty from config or a database. Use {@link requireAuthenticated} for
+ * the explicit auth-only guard.
  */
 export const hasRole = (...roles: string[]): HookFn =>
   roles.length === 0
-    ? continueHook
+    ? guard(() => false)
     : guard((user, ctx) => subjectGrants(ctx, user).roles.some((r) => roles.includes(r)));
 
 /**
@@ -117,16 +156,22 @@ export const hasRole = (...roles: string[]): HookFn =>
  * ```ts
  * can("users:read", "users:write")  // any-of
  * ```
+ *
+ * Zero arguments fail CLOSED (403) — see {@link hasRole}.
  */
 export const can = (...permissions: string[]): HookFn =>
   permissions.length === 0
-    ? continueHook
+    ? guard(() => false)
     : guard((user, ctx) => hasAnyPermission(subjectGrants(ctx, user).permissions, permissions));
 
-/** Require the authenticated user to hold ALL of the given permissions. */
+/**
+ * Require the authenticated user to hold ALL of the given permissions.
+ *
+ * Zero arguments fail CLOSED (403) — see {@link hasRole}.
+ */
 export const canAll = (...permissions: string[]): HookFn =>
   permissions.length === 0
-    ? continueHook
+    ? guard(() => false)
     : guard((user, ctx) => hasAllPermissions(subjectGrants(ctx, user).permissions, permissions));
 
 /** Guard requirements for a route (used by `guardChain` / the app's guard template). */

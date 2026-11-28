@@ -41,7 +41,7 @@ describe("parser record hygiene (null prototype)", () => {
     const flat = formDataToRecord(fd);
     expect(Object.getPrototypeOf(flat)).toBeNull();
     expect(Object.keys(flat)).toEqual(["__proto__", "name"]);
-    expect(flat.__proto__).toBe("<pwned>");
+    expect(Reflect.get(flat, "__proto__")).toBe("<pwned>");
     expect(flat.name).toBe("x");
   });
 

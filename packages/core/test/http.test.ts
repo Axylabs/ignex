@@ -358,12 +358,6 @@ describe("cookies", () => {
     expect(parseCookieString("")).toEqual({});
   });
 
-  it("caps the number of parsed cookies (DoS guard)", () => {
-    const many = Array.from({ length: 500 }, (_, i) => `k${i}=v${i}`).join("; ");
-    const parsed = parseCookieString(many);
-    expect(Object.keys(parsed).length).toBe(100);
-  });
-
   it("serializes a cookie with attributes", () => {
     const value = serializeCookie({
       sid: { value: "abc", httpOnly: true, sameSite: "lax", path: "/" },

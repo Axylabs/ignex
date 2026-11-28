@@ -7,7 +7,7 @@ import { relative, resolve } from "node:path";
 import { type ArgsDef, defineCommand, parseArgs } from "citty";
 import { buildProject, findServerEntry, writeBuildErrorMarker } from "../utils/compiler.js";
 import { CONFIG_FILES, loadConfig } from "../utils/config.js";
-import { isValidPort, shouldIgnore } from "../utils/dev.js";
+import { isEnvFile, isValidPort, shouldIgnore } from "../utils/dev.js";
 import { resolveProjectRoot } from "../utils/discover-root.js";
 import { checkProjectEnv, reportEnvCheck } from "../utils/env-check.js";
 import { error, formatError, info, step, success, warn } from "../utils/logger.js";
@@ -20,6 +20,9 @@ import { metaFor } from "./registry.js";
 
 /** Debounce window for rebuilds triggered by file events (ms). */
 const REBUILD_DEBOUNCE_MS = 120;
+/** Grace window after a spawn during which `.env` events are ignored — the
+ * child's own bootstrap (auth key generation) writes `.env` at boot. */
+const ENV_RESTART_GRACE_MS = 3_000;
 /** Consecutive crash restarts before giving up and waiting for a file change. */
 const MAX_CRASH_RESTARTS = 5;
 /** Base delay for crash-restart backoff (doubled per attempt, capped at 5s). */
@@ -62,6 +65,13 @@ class DevServer {
   private readonly watchers: FSWatcher[] = [];
 
   private child: ChildProcess | undefined;
+  /** Monotonic-ish spawn age anchor: gates the `.env` restart path so the
+   * child's own bootstrap writes (auth key bootstrap into `.env`) do not
+   * immediately re-trigger it. */
+  private childStartedAt = 0;
+  /** Last successfully built server entry — the `.env` restart path respawns
+   * this WITHOUT a rebuild (env never affects build output). */
+  private lastEntry: string | undefined;
   private timer: NodeJS.Timeout | undefined;
   private crashRestartTimer: NodeJS.Timeout | undefined;
   private building = false;
@@ -214,10 +224,14 @@ class DevServer {
         ...process.env,
         PORT: String(this.port),
         NODE_ENV: "development",
+        // The dev CLI already reported env advisories pre-flight (and owns
+        // the rebuild loop) — the child must not repeat them at every boot.
+        IGNEX_ENV_QUIET: "1",
       },
     });
 
     this.child = spawned;
+    this.childStartedAt = Date.now();
 
     // A server that survives past the healthy threshold resets the crash
     // counter so a sustained runtime fault doesn't accumulate across restarts.
@@ -235,13 +249,30 @@ class DevServer {
       // Clean exit (code 0) — nothing to do.
       if (code === 0) return;
 
+      // A crash whose cause is a HELD PORT (the classic: another instance is
+      // still bound) must not burn the full restart budget — every retry
+      // would print the whole boot-failure panel again. One clear message,
+      // then wait for a file change like the give-up path.
+      const squatter = findPortOwner(Number(this.port));
+      if (squatter && squatter.pid !== spawned.pid) {
+        const label = squatter.command
+          ? `${squatter.command} (PID ${squatter.pid})`
+          : `PID ${squatter.pid}`;
+        warn(
+          `Server exited (code=${code ?? "null"}) — port ${this.port} is held by ${label}. ` +
+            `Not retrying (every retry would fail the same way). Free the port with ` +
+            `"ignex dev --kill-port", then save a file to restart.`,
+        );
+        return;
+      }
+
       this.crashRestartAttempts += 1;
 
       if (this.crashRestartAttempts > MAX_CRASH_RESTARTS) {
         warn(
           `Server exited (code=${code ?? "null"}, signal=${signal ?? "null"}). ` +
             `Giving up after ${MAX_CRASH_RESTARTS} rapid restarts — it may be crashing on ` +
-            `boot (e.g. the port is already in use). The error logged above says why. ` +
+            `boot. The error logged above says why. ` +
             `Waiting for a file change to retry (free a port with "ignex dev --kill-port").`,
         );
         return;
@@ -306,19 +337,37 @@ class DevServer {
     this.building = true;
 
     try {
-      const { opts } = await buildProject(this.root, this.buildArgs);
+      const outcome = await buildProject(this.root, this.buildArgs);
+      const { opts } = outcome;
       const entry = await findServerEntry(this.root, opts);
+
+      // Cache-hit + a live child = NOTHING changed in the emitted server (a
+      // README edit, a db-sidecar touch that slipped the ignore list). The
+      // old behavior restarted anyway — every irrelevant save bounced the
+      // server and, fed by runtime-written files (SQLite WAL sidecars,
+      // bootstrap `.env` writes), that became a permanent restart loop.
+      // Startup (no child yet) and real rebuilds still (re)spawn.
+      const unchanged = outcome.result.cached === true && this.child !== undefined;
 
       if (!entry) {
         warn("Could not locate generated server entry. Set outDir/output or run with --no-spawn.");
-      } else if (this.shouldSpawn) {
+      } else if (!this.shouldSpawn) {
+        // --no-spawn: nothing to restart.
+      } else if (unchanged) {
+        this.lastEntry = entry;
+      } else {
         await this.restart(entry);
       }
 
+      if (entry) this.lastEntry = entry;
       this.lastBuildFailed = false;
       this.crashRestartAttempts = 0;
       await writeBuildErrorMarker(this.outDir, null);
-      success("Build ok — server is up to date");
+      success(
+        unchanged
+          ? "Build ok — no output changes, server keeps running"
+          : "Build ok — server is up to date",
+      );
       void this.maybeOpenBrowser();
     } catch (err) {
       this.lastBuildFailed = true;
@@ -336,6 +385,22 @@ class DevServer {
         await this.buildOnce();
       }
     }
+  }
+
+  /**
+   * Restart the running child WITHOUT a rebuild — the `.env` path. Env file
+   * contents never affect build output; the child reads them at boot, so a
+   * respawn applies them. Ignored while the child is younger than
+   * {@link ENV_RESTART_GRACE_MS}: the auth module's key bootstrap WRITES
+   * `.env` at boot, and reacting to our own boot write would bounce the
+   * server right after it started (the historic double-spawn).
+   */
+  private restartForEnv(): void {
+    if (!this.shouldSpawn || !this.lastEntry) return;
+    const age = Date.now() - this.childStartedAt;
+    if (this.child !== undefined && age < ENV_RESTART_GRACE_MS) return;
+    info(".env changed — restarting the server (no rebuild needed)");
+    void this.restart(this.lastEntry);
   }
 
   /** Best-effort `--open`: probe the spawned server (http, then https for the
@@ -393,7 +458,12 @@ class DevServer {
     try {
       const watcher = watch(this.root, { recursive: true }, (_event, filename) => {
         if (!filename) return;
-        if (shouldIgnore(String(filename), this.outDir, this.root)) return;
+        const file = String(filename);
+        if (shouldIgnore(file, this.outDir, this.root)) return;
+        if (isEnvFile(file, this.root)) {
+          this.restartForEnv();
+          return;
+        }
         this.scheduleRebuild();
       });
 

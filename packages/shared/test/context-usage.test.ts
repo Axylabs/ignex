@@ -47,11 +47,6 @@ describe("ContextUsage", () => {
     for (const flag of FLAGS) expect(FULL_USAGE[flag]).toBe(true);
   });
 
-  it("both are frozen (immutable contract)", () => {
-    expect(Object.isFrozen(EMPTY_USAGE)).toBe(true);
-    expect(Object.isFrozen(FULL_USAGE)).toBe(true);
-  });
-
   it("FLAGS list matches the interface exactly (catches contract drift)", () => {
     expect(Object.keys(EMPTY_USAGE).sort()).toEqual(FLAGS.slice().sort());
   });

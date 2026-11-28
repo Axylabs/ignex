@@ -23,7 +23,12 @@ import { createContext } from "./context";
 import { finalizeResponse, jsonReply } from "./finalize";
 import { applySet } from "./headers";
 import { finishResponse, handleRouteError } from "./response-lifecycle";
-import type { RouteDetail, RouteLocalHooks, RouteSchemas } from "./route";
+import {
+  type RouteDetail,
+  type RouteLocalHooks,
+  type RouteSchemas,
+  splitRouteSchemas,
+} from "./route";
 import { runObserveStage, runPostStage, runPreStage, validateSchema } from "./route-stages";
 import { compiledPathFor, extractParams, extractServer, pathToRegex } from "./router-utils";
 
@@ -532,14 +537,9 @@ export const createRouter = (): IgnexRouter => {
     // defined. `detail` is split out of the schema object into its own
     // registration slot (it decorates the operation, it is not a validated
     // schema part). Route-local `before`/`after` declared in the schema are
-    // hoisted into the registration's `config` (the same chain the compiled
-    // pipeline reads from `handler.config`).
-    const { detail, before, after, ...schemaParts } = schema ?? {};
+    // hoisted into the registration's `config` (the same chain the compiled pipeline reads).
+    const { detail, schemaParts, localHooks } = splitRouteSchemas(schema);
     const hasSchema = Object.keys(schemaParts).length > 0;
-    const localHooks: RouteLocalHooks | undefined =
-      before?.length || after?.length
-        ? { ...(before?.length ? { before } : {}), ...(after?.length ? { after } : {}) }
-        : undefined;
     const reg: RouteRegistration = {
       method,
       path,

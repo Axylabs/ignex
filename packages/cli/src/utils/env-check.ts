@@ -41,7 +41,17 @@ export async function checkProjectEnv(root: string): Promise<EnvCheck> {
 
   try {
     const url = `${pathToFileURL(envPath).href}?t=${Date.now()}`;
-    const mod = (await import(url)) as { envSchema?: unknown; schema?: unknown };
+    // Importing the module EXECUTES its `defineEnv(...)` — which prints its
+    // own "Optional environment variable not set" warnings. The CLI reports
+    // these same issues through reportEnvCheck below; without the guard every
+    // doctor/dev run printed the advisory twice.
+    process.env.IGNEX_ENV_QUIET = "1";
+    let mod: { envSchema?: unknown; schema?: unknown };
+    try {
+      mod = (await import(url)) as { envSchema?: unknown; schema?: unknown };
+    } finally {
+      delete process.env.IGNEX_ENV_QUIET;
+    }
     const schema = mod.envSchema ?? mod.schema;
     if (schema && typeof (schema as { properties?: unknown }).properties === "object") {
       return { file: ENV_CONFIG_PATH, issues: [...validateEnv(schema as never).issues] };

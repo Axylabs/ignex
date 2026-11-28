@@ -21,7 +21,7 @@
  */
 
 import type { Static, TSchema } from "typebox";
-import type { HookFn } from "../lifecycle/hooks";
+import { continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { AnySchema, MaybePromise, StandardSchemaV1 } from "../types";
 import type { LazyBody } from "./body";
 import type { IgnexContext } from "./context";
@@ -93,6 +93,20 @@ export type RouteSchemas = {
   /** Cookie-header schemas are supported by the compiler and the interpreted router. */
   cookie?: SchemaLike;
   response?: SchemaLike | Record<number, SchemaLike>;
+  /**
+   * Allowed request content types for body-consuming routes. When set, a
+   * request PRESENTING a `content-type` outside the list is rejected 415
+   * before the handler runs (media-type confusion defense — a multipart
+   * body can no longer reach a JSON route). A request with NO content-type
+   * passes (legal empty-body shape; enforcing absence would break it).
+   * Media-type parameters (`; charset=…`) are ignored, matching is
+   * case-insensitive.
+   *
+   * ```ts
+   * post(handler, { consumes: ["application/json"] });
+   * ```
+   */
+  consumes?: readonly string[];
   /**
    * Route-local BEFORE chain — the first-class per-route guard array.
    * Guards run in order right before the handler; each is a `HookFn` —
@@ -273,14 +287,26 @@ const attachSchema = <T extends AnyFunction>(fn: T, schemaOrPath?: unknown): T =
   // may also attach config (e.g. a wrapping `withGuards`) — schema-declared
   // hooks are APPENDED after those.
   const sc = schemaOrPath as
-    | { before?: readonly HookFn[]; after?: readonly AfterHookFn[] }
+    | {
+        before?: readonly HookFn[];
+        after?: readonly AfterHookFn[];
+        consumes?: readonly string[];
+      }
     | undefined;
-  if (sc?.before?.length || sc?.after?.length) {
+  // `consumes` lowers into a route-local before guard so ONE implementation
+  // serves the interpreted router AND the AOT compiler (which reads
+  // `handler.config?.before` at module scope — the closure exists by then).
+  const consumesGuard = sc?.consumes?.length ? consumesAllowlistGuard(sc.consumes) : undefined;
+  if (consumesGuard || sc?.before?.length || sc?.after?.length) {
     const prev = (
       fn as unknown as { config?: { before?: readonly HookFn[]; after?: readonly AfterHookFn[] } }
     ).config;
-    const before = [...(prev?.before ?? []), ...(sc.before ?? [])];
-    const after = [...(prev?.after ?? []), ...(sc.after ?? [])];
+    const before = [
+      ...(consumesGuard ? [consumesGuard] : []),
+      ...(prev?.before ?? []),
+      ...(sc?.before ?? []),
+    ];
+    const after = [...(prev?.after ?? []), ...(sc?.after ?? [])];
     Object.defineProperty(fn, "config", {
       value: { before, after },
       enumerable: false,
@@ -290,6 +316,53 @@ const attachSchema = <T extends AnyFunction>(fn: T, schemaOrPath?: unknown): T =
   }
 
   return fn;
+};
+
+/**
+ * Split a route's schema/options argument into its registration parts: the
+ * OpenAPI `detail`, the remaining VALIDATED schema parts, and the route-local
+ * hooks (with `consumes` lowered into the before chain FIRST — media-type
+ * confusion is rejected before any guard runs). One implementation for the
+ * interpreted router and the AOT pipeline (which reads `handler.config`).
+ */
+export const splitRouteSchemas = (
+  schema: RouteSchemas | undefined,
+): {
+  detail: RouteDetail | undefined;
+  schemaParts: Record<string, SchemaLike>;
+  localHooks: RouteLocalHooks | undefined;
+} => {
+  const { detail, before, after, consumes, ...schemaParts } = schema ?? {};
+  const consumesGuard = consumes?.length ? [consumesAllowlistGuard(consumes)] : [];
+  const localHooks: RouteLocalHooks | undefined =
+    consumesGuard.length > 0 || before?.length || after?.length
+      ? {
+          before: [...consumesGuard, ...(before ?? [])],
+          ...(after?.length ? { after } : {}),
+        }
+      : undefined;
+  return { detail, schemaParts, localHooks };
+};
+
+/**
+ * Build the 415 guard for a `consumes` allowlist (see {@link RouteSchemas.consumes}).
+ * The media type (before `;` params) must appear in the list whenever the
+ * request presents a content-type at all.
+ */
+export const consumesAllowlistGuard = (allowed: readonly string[]): HookFn => {
+  const allowedLower = allowed.map((media) => media.trim().toLowerCase());
+  return (ctx) => {
+    const contentType = ctx.headers.get("content-type");
+    if (contentType === null) return continueHook(ctx);
+    const media = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+    if (allowedLower.includes(media)) return continueHook(ctx);
+    return haltHook(
+      Response.json(
+        { error: "Unsupported Media Type", code: "UNSUPPORTED_MEDIA_TYPE" },
+        { status: 415 },
+      ),
+    );
+  };
 };
 
 /**

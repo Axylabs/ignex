@@ -113,8 +113,8 @@ export const runFusedPre = (
   ctx: IgnexContext,
 ): FusedResult | Promise<FusedResult> => {
   let current = ctx;
-  for (let i = 0; i < fns.length; i++) {
-    const r = fns[i]!(current);
+  for (const [i, fn] of fns.entries()) {
+    const r = fn(current);
     if (isThenable(r)) {
       return (async () => {
         const out = settle(await r, current);
@@ -133,8 +133,9 @@ async function runFusedPreFrom(
   ctx: IgnexContext,
 ): Promise<FusedResult> {
   let current = ctx;
-  for (let i = start; i < fns.length; i++) {
-    const r = fns[i]!(current);
+  for (const [i, fn] of fns.entries()) {
+    if (i < start) continue;
+    const r = fn(current);
     if (isThenable(r)) {
       const out = settle(await r, current);
       if (out.response !== undefined) return out;
@@ -159,14 +160,13 @@ export const runFusedPost = (
   response: Response,
 ): FusedResult | Promise<FusedResult> => {
   let current: Response | undefined = response;
-  for (let i = 0; i < fns.length; i++) {
-    const r = fns[i]!(ctx, current as Response);
+  for (const [i, fn] of fns.entries()) {
+    const r = fn(ctx, current as Response);
     if (isThenable(r)) {
       return (async () => {
         const raw = (await r) as Response | undefined;
         const next = raw instanceof Response ? raw : current;
-        const out = await runFusedPostFrom(fns, i + 1, ctx, next as Response);
-        return out;
+        return runFusedPostFrom(fns, i + 1, ctx, next as Response);
       })();
     }
     if (r instanceof Response) current = r;
@@ -181,8 +181,9 @@ async function runFusedPostFrom(
   response: Response,
 ): Promise<FusedResult> {
   let current: Response | undefined = response;
-  for (let i = start; i < fns.length; i++) {
-    const r = fns[i]!(ctx, current as Response);
+  for (const [i, fn] of fns.entries()) {
+    if (i < start) continue;
+    const r = fn(ctx, current as Response);
     if (isThenable(r)) {
       const raw = (await r) as Response | undefined;
       if (raw instanceof Response) current = raw;

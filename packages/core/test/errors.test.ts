@@ -15,7 +15,45 @@ import {
   UnauthorizedError,
   ValidationError,
 } from "@ignex/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+describe("error responses carry x-request-id", () => {
+  // The terminal fault report prints the SAME id (`request <id> · GET …`) —
+  // this header is the client↔server correlation key for a 500.
+  const ctxWithId = { requestId: "abc-123", method: "GET", path: "/boom" };
+
+  it("stamps x-request-id when the context has one", async () => {
+    const res = errorToResponse(new Error("boom"), true, ctxWithId);
+    expect(res.headers.get("x-request-id")).toBe("abc-123");
+  });
+
+  it("stamps typed (HTTPError) responses too", () => {
+    const res = errorToResponse(new NotFoundError("user"), false, ctxWithId);
+    expect(res.headers.get("x-request-id")).toBe("abc-123");
+  });
+
+  it("omits the header when no context/id is known", async () => {
+    const res = errorToResponse(new Error("secret"), false);
+    expect(res.headers.get("x-request-id")).toBeNull();
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.error).toBe("Internal Server Error");
+  });
+
+  it("synthesizes a correlation id when the context carries none (AOT compact contexts)", () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = errorToResponse(new Error("boom"), true, { method: "GET", path: "/boom" });
+      expect(res.headers.get("x-request-id")).toMatch(/^req-/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps the frozen security headers alongside the stamp", () => {
+    const res = errorToResponse(new Error("boom"), true, ctxWithId);
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+});
 
 describe("isHttpError", () => {
   it("narrows the full error family", () => {

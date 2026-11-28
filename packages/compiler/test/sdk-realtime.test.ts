@@ -170,8 +170,17 @@ describe("realtime input loading", () => {
 
 describe("realtime platform", () => {
   it("is registered in the platform registry", () => {
-    expect(sdkPlatforms.realtime).toBeDefined();
-    expect(sdkPlatforms.realtime.id).toBe("realtime");
+    const platform = sdkPlatforms.realtime;
+    expect(platform).toBeDefined();
+    expect(platform.id).toBe("realtime");
+    // The full SdkPlatform surface its consumers use: resolvePlatform()
+    // validates label/description/generate, `ignex sdk --help` renders the
+    // strings, and generateSdk calls generate().
+    expect(typeof platform.label).toBe("string");
+    expect(platform.label.length).toBeGreaterThan(0);
+    expect(typeof platform.description).toBe("string");
+    expect(platform.description.length).toBeGreaterThan(0);
+    expect(typeof platform.generate).toBe("function");
   });
 
   it("explains how to produce realtime input when there is none", async () => {

@@ -15,7 +15,12 @@ import { projectPath } from "../utils/path";
 import { isProductionBuild } from "./analysis/app-config";
 import { writeIfChanged } from "./artifacts/write";
 import { prodShapeBunPlugin, runtimeDepPlugin } from "./build-plugins";
-import { isOptionalExternal, unresolvedSpecifiers } from "./linker-externals";
+import { repairLazyInitOrdering } from "./init-order";
+import {
+  isOptionalExternal,
+  isSilentlyAbsentOptional,
+  unresolvedSpecifiers,
+} from "./linker-externals";
 
 /** Minimal Bun.build log shape (message + optional source position). */
 interface BunBuildLog {
@@ -132,10 +137,17 @@ const bundleWithExternalsRetry = async (
     ].filter((spec) => !externals.has(spec) && isOptionalExternal(spec));
     if (missing.length === 0) break;
 
-    ctx.diagnostics.warn({
-      code: DiagnosticCodes.LinkFailed,
-      message: `Unresolved package${missing.length > 1 ? "s" : ""} externalized (must resolve at runtime): ${missing.join(", ")}`,
-    });
+    // Known-optional peers whose absence is normal (nova family — core's
+    // lazy imports only run when the feature is used) are externalized
+    // silently; a boot-time IGN_LINK_FAILED on every scaffold that didn't
+    // install nova was a red herring. Everything else keeps its warning.
+    const noisy = missing.filter((spec) => !isSilentlyAbsentOptional(spec));
+    if (noisy.length > 0) {
+      ctx.diagnostics.warn({
+        code: DiagnosticCodes.LinkFailed,
+        message: `Unresolved package${noisy.length > 1 ? "s" : ""} externalized (must resolve at runtime): ${noisy.join(", ")}`,
+      });
+    }
     for (const spec of missing) externals.add(spec);
   }
 
@@ -371,6 +383,7 @@ export const runLinkerAsync = async (
 
   const builtPath: string | undefined = result.outputs?.[0]?.path;
   relocateOutput(builtPath, entryPath, outPath);
+  await repairLazyInitOrdering(outPath, ctx);
   await fixSourceMap(opts, builtPath, entryPath, outPath);
   cleanupEntry(entryPath, outPath);
 

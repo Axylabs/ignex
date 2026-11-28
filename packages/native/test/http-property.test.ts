@@ -58,7 +58,7 @@ describe("queryPairs / parseQuery (property)", () => {
     const record = parseQuery("__proto__=hostile&constructor=shadow&safe=value");
     expect(Object.getPrototypeOf(record)).toBeNull();
     expect(Object.keys(record)).toEqual(["__proto__", "constructor", "safe"]);
-    expect(record.__proto__).toBe("hostile");
+    expect(Reflect.get(record, "__proto__")).toBe("hostile");
     expect(record.constructor).toBe("shadow");
     expect(record.safe).toBe("value");
     expect(({} as Record<string, unknown>).hostile).toBeUndefined();

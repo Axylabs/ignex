@@ -5,6 +5,8 @@
 
 import type { ServerWebSocket, WebSocketHandler } from "../types";
 import type { IgnexContext } from "./context";
+import type { WSOriginOptions } from "./ws-origin";
+import { attachWsOriginOptions, denyWSUpgrade } from "./ws-origin";
 
 /**
  * Typed websocket wrapper around a raw {@link ServerWebSocket}.
@@ -112,14 +114,6 @@ export interface WSLocalHook<Context = unknown, Body = unknown, Response = unkno
   upgrade?: Record<string, unknown> | ((ctx: IgnexContext) => unknown);
 }
 
-/** Options for {@link upgradeWS} / {@link createWSHandler}. */
-export interface WSUpgradeOptions<Context> {
-  /** Explicit socket data; merged with (or overridden by) `hook.upgrade`. */
-  data?: Context;
-  /** Extra response headers for the 101 Switching Protocols response. */
-  headers?: Headers | Record<string, string>;
-}
-
 /**
  * WebSocket transport limits, mirroring Bun's `WebSocketHandler` tuning fields.
  *
@@ -147,7 +141,7 @@ export interface WSLimits {
  * messages") instead of queueing unbounded promise work — a slow or wedged
  * handler can no longer pin unbounded event-loop/memory per socket.
  */
-export interface WSHandlerOptions extends WSLimits {
+export interface WSHandlerOptions extends WSLimits, WSOriginOptions {
   /** Max unsettled handlers per connection (default {@link DEFAULT_MAX_INFLIGHT_MESSAGES}). */
   maxInflightMessages?: number;
   /** Optional process-wide cap shared by every connection handled by this route. */
@@ -164,17 +158,10 @@ export const WS_INFLIGHT_LIMIT_CODE = 1013;
 export const WS_INFLIGHT_LIMIT_REASON = "Too many in-flight messages";
 
 /**
- * Merge per-route WS transport limits strictest-wins: the smallest
- * `maxPayloadLength`/`backpressureLimit`/`idleTimeout`, and
- * `closeOnBackpressureLimit: true` when ANY route opts in. Fields no handler
- * sets stay omitted so Bun's defaults are never clobbered by the spread.
- *
- * Used by the compiled server when multiple WS routes must share Bun's single
- * `websocket` handler (each route's own `wsHandler` can only reach the wire
- * through that one handler).
- *
- * @param handlers - Per-route limit objects (typically each route's `wsHandler`).
- * @returns The strictest merged limits, omitting unset fields.
+ * Merge per-route WS transport limits strictest-wins (smallest
+ * payload/backpressure/idle; `closeOnBackpressureLimit` when ANY route opts
+ * in; unset fields stay omitted so Bun's defaults are never clobbered). Used
+ * by the compiled server when routes share Bun's single `websocket` handler.
  */
 export const mergeWSLimits = (handlers: readonly WSLimits[]): WSLimits => {
   const out: WSLimits = {};
@@ -199,36 +186,6 @@ export const mergeWSLimits = (handlers: readonly WSLimits[]): WSLimits => {
   }
   return out;
 };
-
-/**
- * Upgrade a request to a WebSocket, resolving the socket `data` from
- * `hook.upgrade` (a function result wins; a static object merges over
- * `options.data`). Returns `false` when the runtime has no upgrade path
- * (e.g. the interpreted path without a real `Bun.serve` handle).
- */
-export const upgradeWS = <Context>(
-  ctx: IgnexContext,
-  hook: WSLocalHook<Context>,
-  options: WSUpgradeOptions<Context> = {},
-): boolean => {
-  const server = ctx.server;
-  if (!server?.upgrade) return false;
-
-  const upgrade = hook.upgrade;
-  let data: unknown = options.data;
-
-  if (typeof upgrade === "function") {
-    data = upgrade(ctx);
-  } else if (upgrade && typeof upgrade === "object") {
-    data = { ...(options.data as object), ...upgrade };
-  }
-
-  return server.upgrade(ctx.req, {
-    ...(data !== undefined ? { data } : {}),
-    ...(options.headers ? { headers: options.headers } : {}),
-  });
-};
-
 /**
  * Live connection registry. Pass one to `createWSHandler` and every opened
  * socket is tracked (and removed on close), enabling broadcast-to-all without
@@ -277,6 +234,45 @@ export const createWSConnections = <Context, Body, Response>(): WSConnections<
       for (const ws of set) ws.sendJson(data, compress);
     },
   };
+};
+
+export type { WSUpgradeOptions } from "./ws-origin";
+export { denyWSUpgrade, type WSOriginOptions } from "./ws-origin";
+
+import type { WSUpgradeOptions } from "./ws-origin";
+
+/**
+ * Upgrade a request to a WebSocket, resolving the socket `data` from
+ * `hook.upgrade` (a function result wins; a static object merges over
+ * `options.data`). Returns `false` when the runtime has no upgrade path
+ * (e.g. the interpreted path without a real `Bun.serve` handle).
+ */
+export const upgradeWS = <Context>(
+  ctx: IgnexContext,
+  hook: WSLocalHook<Context>,
+  options: WSUpgradeOptions<Context> = {},
+): boolean => {
+  const server = ctx.server;
+  if (!server?.upgrade) return false;
+
+  // Cross-origin upgrade enforcement — see ws-origin.ts. Denied upgrades
+  // surface as `false` (no upgrade); the caller's normal "upgrade failed"
+  // response path answers the client.
+  if (denyWSUpgrade(ctx.req, undefined, options) !== null) return false;
+
+  const upgrade = hook.upgrade;
+  let data: unknown = options.data;
+
+  if (typeof upgrade === "function") {
+    data = upgrade(ctx);
+  } else if (upgrade && typeof upgrade === "object") {
+    data = { ...(options.data as object), ...upgrade };
+  }
+
+  return server.upgrade(ctx.req, {
+    ...(data !== undefined ? { data } : {}),
+    ...(options.headers ? { headers: options.headers } : {}),
+  });
 };
 
 /**
@@ -362,7 +358,7 @@ export const createWSHandler = <Context, Body, Response>(
   if (options?.closeOnBackpressureLimit === true) transport.closeOnBackpressureLimit = true;
   if (options?.idleTimeout !== undefined) transport.idleTimeout = options.idleTimeout;
 
-  return {
+  const handler: WebSocketHandler<Context> = {
     ...transport,
 
     open(ws) {
@@ -416,4 +412,9 @@ export const createWSHandler = <Context, Body, Response>(
       connections?.delete(wrapped);
     },
   };
+  // Carry the resolved origin options for denyWSUpgrade (the generated
+  // server and manual callers pass the handler back in). Non-enumerable so
+  // the object still spreads into Bun's serve options cleanly.
+  attachWsOriginOptions(handler, options);
+  return handler;
 };

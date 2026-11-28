@@ -46,6 +46,15 @@ export interface HealthProbeOptions {
    * check does real I/O.
    */
   cacheMs?: number;
+  /**
+   * Gate failing-check ERROR DETAILS behind this bearer token. Check NAMES
+   * and pass/fail status are always public (load balancers need them); the
+   * `error` message — which can embed infrastructure specifics (DSNs,
+   * internal hostnames, driver stack lines) — is emitted only to callers
+   * presenting `authorization: Bearer <detailToken>`. When unset, details
+   * stay public and a production boot advisory recommends setting one.
+   */
+  detailToken?: string;
 }
 
 /** The aggregate readiness result (also used by `runReadinessChecks`). */
@@ -97,6 +106,22 @@ export const runReadinessChecks = (
     checks,
   }));
 
+/** One check entry with the error detail removed (names/status stay). */
+const stripDetails = (check: { name: string; ok: boolean; error?: string }) =>
+  check.error === undefined ? check : { name: check.name, ok: check.ok };
+
+/** Length-checked constant-time bearer compare for the detail gate. */
+const bearerMatches = (ctx: { headers: Headers }, token: string): boolean => {
+  const presented = ctx.headers.get("authorization") ?? "";
+  const expected = `Bearer ${token}`;
+  if (presented.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) {
+    diff |= presented.charCodeAt(i) ^ expected.charCodeAt(i);
+  }
+  return diff === 0;
+};
+
 /**
  * Create the health + readiness plugin (interpreted apps).
  *
@@ -119,19 +144,32 @@ export const healthProbe = (options: HealthProbeOptions = {}): IgnexPlugin => {
   const checks = options.readiness ?? [];
   const timeoutMs = options.timeoutMs ?? 2_000;
   const cacheMs = options.cacheMs ?? 0;
+  const detailToken = options.detailToken;
+
+  if (process.env.NODE_ENV === "production" && detailToken === undefined && checks.length > 0) {
+    if (process.env.IGNEX_SILENCE_ADVISORIES !== "1") {
+      console.warn(
+        "[ignex] security advisory: readiness failure DETAILS (driver messages, internal " +
+          "hosts) are public on " +
+          readinessPath +
+          ". Set healthProbe({ detailToken }) to gate " +
+          "them behind a bearer token (or mute with IGNEX_SILENCE_ADVISORIES=1).",
+      );
+    }
+  }
 
   let cachedAt = 0;
   let cachedReport: ReadinessReport | null = null;
 
   return {
     name: "healthProbe",
-    version: "0.1.0",
+    version: "0.2.0",
 
     routes(router: IgnexRouter) {
       // Liveness: process-local, dependency-free, always cheap.
       router.get(livenessPath, () => Response.json({ status: "ok", time: Date.now() }));
 
-      router.get(readinessPath, async () => {
+      router.get(readinessPath, async (ctx) => {
         if (cachedReport && cacheMs > 0 && cachedReport.ok && Date.now() - cachedAt < cacheMs) {
           return Response.json(cachedReport);
         }
@@ -140,7 +178,11 @@ export const healthProbe = (options: HealthProbeOptions = {}): IgnexPlugin => {
           cachedReport = report;
           cachedAt = Date.now();
         }
-        return Response.json(report, { status: report.ok ? 200 : 503 });
+        const authorized = detailToken === undefined || bearerMatches(ctx, detailToken);
+        return Response.json(
+          authorized ? report : { ...report, checks: report.checks.map(stripDetails) },
+          { status: report.ok ? 200 : 503 },
+        );
       });
     },
   };

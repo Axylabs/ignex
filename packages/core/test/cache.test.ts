@@ -407,6 +407,63 @@ describe("HttpResponseCache", () => {
   });
 });
 
+describe("hostile vary-header values cannot collide cache keys", () => {
+  const req = (url = "http://x/", init: RequestInit = {}) => new Request(url, init);
+
+  // Regression pin for the percent-encoding in HttpResponseCache.key(): under
+  // a naive `h=v` join, a hostile `a: x|b=y` request collides with a victim's
+  // distinct `a: x` + `b: y|b=z` tuple — serving victim credentials to the
+  // attacker (the comment on key() documents the incident shape).
+  it("keeps `a: x|b=y` and `a: x` + `b: y|b=z` on distinct keys", async () => {
+    const cache = new HttpResponseCache();
+    const victims: string[] = [];
+
+    const factoryFor = (who: string) => async () => {
+      victims.push(who);
+      return new Response(who, { status: 200 });
+    };
+
+    // Prime: the attacker's hostile single-header tuple.
+    await cache.getOrSet(
+      req("http://x/vault", { headers: { a: "x|b=y" } }),
+      factoryFor("ATTACKER-CONTENT"),
+      {
+        vary: ["a", "b"],
+      },
+    );
+    // Victim: two headers whose naive join would equal the attacker's.
+    const victim = await cache.getOrSet(
+      req("http://x/vault", { headers: { a: "x", b: "y|b=z" } }),
+      factoryFor("VICTIM-CONTENT"),
+      { vary: ["a", "b"] },
+    );
+    expect(victims).toEqual(["ATTACKER-CONTENT", "VICTIM-CONTENT"]);
+    expect(await victim.text()).toBe("VICTIM-CONTENT");
+    // Replaying the attacker's request still serves attacker content.
+    const replay = await cache.getOrSet(
+      req("http://x/vault", { headers: { a: "x|b=y" } }),
+      factoryFor("should-not-be-called"),
+      { vary: ["a", "b"] },
+    );
+    expect(await replay.text()).toBe("ATTACKER-CONTENT");
+    expect(victims).toEqual(["ATTACKER-CONTENT", "VICTIM-CONTENT"]);
+  });
+
+  it("treats a missing vary header as empty (RFC 9111 variant selection)", async () => {
+    // Absence of a selecting header field is equivalent to the empty value
+    // for cache-variant selection — one entry, not two.
+    const cache = new HttpResponseCache();
+    let calls = 0;
+    const factory = async () => {
+      calls += 1;
+      return new Response("x");
+    };
+    await cache.getOrSet(req("http://x/", { headers: { a: "" } }), factory, { vary: ["a", "b"] });
+    await cache.getOrSet(req("http://x/"), factory, { vary: ["a", "b"] });
+    expect(calls).toBe(1);
+  });
+});
+
 describe("LRUCache", () => {
   it("evicts by max entries", () => {
     const cache = new LRUCache<string, string>({ max: 2 });

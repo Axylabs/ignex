@@ -8,6 +8,7 @@
  * scripts.
  */
 
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import type { EnvIssue } from "@ignex/core/env";
 import { type ArgsDef, defineCommand, parseArgs } from "citty";
@@ -30,6 +31,9 @@ import { metaFor } from "./registry.js";
 export interface DoctorReport {
   /** Project root the report was collected for. */
   readonly root: string;
+  /** True when bun blocks @ignex/castrum's lifecycle script (harmless —
+   * prebuilt binaries; doctor surfaces the one-line explanation). */
+  readonly castrumPostinstallBlocked: boolean;
   /** Runtime versions. */
   readonly runtime: {
     /** Bun version when running under Bun, else null. */
@@ -133,13 +137,15 @@ export async function collectDoctorReport(args: string[]): Promise<DoctorReport>
     if (issue.severity === "error") issues.push(`env: ${issue.key}: ${issue.message}`);
   }
 
-  // The scaffold's session secret (`|| "dev-secret-change-me"`) is fine for
-  // local dev but a production footgun — block when the PROJECT's .env says
-  // NODE_ENV=production (not when the doctor process happens to run in prod).
+  // A dev-default session secret (`|| "dev-secret-change-me"` in older
+  // scaffolds; the current scaffold's `env.SESSION_SECRET || devSessionSecret()`
+  // shape) is fine for local dev but a production footgun — block BOTH shapes
+  // when the PROJECT's .env says NODE_ENV=production (not when the doctor
+  // process happens to run in prod).
   const appConfigPath = join(root, "src", "app.config.ts");
+  const appConfig = (await exists(appConfigPath)) ? await readTextFile(appConfigPath) : "";
   const defaultSecret =
-    (await exists(appConfigPath)) &&
-    (await readTextFile(appConfigPath)).includes("dev-secret-change-me");
+    appConfig.includes("dev-secret-change-me") || appConfig.includes("devSessionSecret(");
   const envPath = join(root, ".env");
   const projectIsProd =
     (await exists(envPath)) &&
@@ -153,9 +159,11 @@ export async function collectDoctorReport(args: string[]): Promise<DoctorReport>
   }
 
   const native = await nativeStatus();
+  const castrumPostinstallBlocked = detectBlockedCastrumPostinstall(root);
 
   return {
     root,
+    castrumPostinstallBlocked,
     runtime: {
       bun: process.versions.bun ?? null,
       node: process.version,
@@ -176,6 +184,22 @@ export async function collectDoctorReport(args: string[]): Promise<DoctorReport>
  * @param report - The report to render.
  * @returns Human-readable lines; the final line summarizes any issues.
  */
+/**
+ * Best-effort detection of bun's blocked-postinstall state for the castrum
+ * addon: `bun install` blocks lifecycle scripts of untrusted dependencies by
+ * default, and newcomers reasonably ask whether the warning matters. The
+ * addon ships prebuilt binaries, so the answer is "harmless" — doctor says so
+ * with the one-line fix. Never throws (no bun, offline, exotic setups: skip).
+ */
+export function detectBlockedCastrumPostinstall(root: string): boolean {
+  try {
+    const out = execFileSync("bun", ["pm", "untrusted"], { cwd: root, encoding: "utf8" });
+    return /@ignex\/castrum/.test(out);
+  } catch {
+    return false;
+  }
+}
+
 export function renderDoctor(report: DoctorReport): string[] {
   const runtime = report.runtime.bun ? `bun ${report.runtime.bun}` : `node ${report.runtime.node}`;
 
@@ -183,6 +207,11 @@ export function renderDoctor(report: DoctorReport): string[] {
   lines.push(`Doctor: ${report.root}`);
   lines.push(`Runtime: ${runtime}`);
   lines.push(`Native: ${nativeLabel(report.native)}`);
+  if (report.castrumPostinstallBlocked) {
+    lines.push(
+      "  ℹ castrum postinstall blocked by bun (harmless — prebuilt binaries). Trust it with: bun pm trust @ignex/castrum",
+    );
+  }
   lines.push(`Config: ${report.configFile ?? "none (compiler defaults)"}`);
   lines.push(`Routes: ${report.routes.dir} ${report.routes.exists ? "✔" : "✖ missing"}`);
   lines.push(

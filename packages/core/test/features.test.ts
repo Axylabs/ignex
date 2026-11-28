@@ -50,6 +50,20 @@ describe("templates", () => {
     expect(strict({ content: "<h1>Hi</h1>" })).toBe("<main>&lt;h1&gt;Hi&lt;&#x2f;h1&gt;</main>");
   });
 
+  it("renders raw markup only through the explicit { autoescape: false } opt-out", () => {
+    // The opt-out is per-renderer, never per-variable: unmarked interpolation
+    // inside an opted-out template still renders raw (the caller vouches for
+    // the WHOLE template), while `| safe` opts a single value out of an
+    // otherwise-escaped template.
+    const raw = createTemplate("<div>{{ content }}</div>", { autoescape: false });
+    expect(raw({ content: "<b>trusted</b>" })).toBe("<div><b>trusted</b></div>");
+
+    const strict = createTemplate("<div>{{ content }}{{ note | safe }}</div>");
+    expect(strict({ content: "<i>x</i>", note: "<b>y</b>" })).toBe(
+      "<div>&lt;i&gt;x&lt;&#x2f;i&gt;<b>y</b></div>",
+    );
+  });
+
   it("registry render + missing template", () => {
     const reg = createTemplateRegistry({ home: "Hello {{ name }}" });
     expect(reg.render("home", { name: "x" })).toBe("Hello x");

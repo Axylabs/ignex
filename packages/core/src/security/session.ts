@@ -12,12 +12,13 @@
  * driver contract, implemented on the generic `data/store` layer (`memory` /
  * `sqlite` / file / custom drivers via {@link createSessionStoreFromStore}).
  */
-import { randomToken, sessionOpen, signCookie, verifyCookie } from "@ignex/native";
-import { err, ok, type Result } from "@ignex/shared";
+import { randomToken } from "@ignex/native";
 import type { IgnexContext } from "../http/context";
 import { readRequestCookie, writeCookie } from "../http/cookies";
 import { continueHook, type HookFn, type HookResult } from "../lifecycle/hooks";
-import { normalizeSecrets, type SecretInput, signSecret, verifyWithRing } from "./keyring";
+import { emitSecurityEvent } from "./audit";
+import { gateSecrets, isStrictSecretMode, normalizeSecrets, type SecretInput } from "./keyring";
+import { clampedRollingExpiry, createEnvelopeCodec, policyDeathReason } from "./session-policy";
 import type { SessionData, SessionStore, SessionStoreOptions } from "./session-store";
 import {
   createMemorySessionStore,
@@ -72,6 +73,28 @@ export interface SessionManagerOptions {
   rolling?: boolean;
   cookieOptions?: Partial<Record<string, unknown>>;
   /**
+   * Maximum INACTIVITY (seconds). A session whose last write is older than
+   * this is dead even if its absolute TTL has not run out — the "someone
+   * walked away from a shared terminal" bound. Absence of the bound is
+   * legal (rolling-only sessions keep the historic behavior); the anchor is
+   * the signed envelope's write time, so clients cannot stretch it.
+   */
+  idleSeconds?: number;
+  /**
+   * Hard lifetime ceiling (seconds) measured from session CREATION. Unlike
+   * `ttlSeconds`, rolling refresh CANNOT extend past it — the
+   * "re-login at least daily" policy bound.
+   */
+  absoluteSeconds?: number;
+  /**
+   * Initial session-version claim (default 1). `bumpVersion()` increments
+   * the process-local counter; envelopes stamped with a LOWER version stop
+   * resolving (logout-everywhere). Envelopes minted before this option
+   * existed carry no version and are accepted until they expire — an
+   * upgrade must not mass-logout every deployment.
+   */
+  version?: number;
+  /**
    * @deprecated Legacy fused cookies are still decoded. New envelopes use the
    * signed JSON path so `createdAt` survives rotation and rolling expiry.
    */
@@ -86,6 +109,13 @@ export interface SessionManager {
   loadOrCreate(ctx: IgnexContext): Promise<Session>;
   /** Build the request hook that attaches the session to the context. */
   middleware(options?: { createIfMissing?: boolean | "lazy" }): HookFn;
+  /**
+   * Invalidate every versioned session minted before this call
+   * (logout-everywhere: compromise response, force-reauth, …). Returns the
+   * new process-local version. Legacy envelopes without a version claim are
+   * unaffected until they expire naturally.
+   */
+  bumpVersion(): number;
   /** Close the backing store (releases sweep timers). Called on app shutdown. */
   close?(): void;
 }
@@ -125,13 +155,11 @@ export const getSession = async (ctx: IgnexContext): Promise<Session | undefined
 
   return undefined;
 };
-interface Envelope {
-  id: string;
-  data?: SessionData;
-  exp: number;
-  /** Epoch milliseconds at which the session was originally created. */
-  createdAt: number;
-}
+// The signed envelope shape + decode-error taxonomy live in
+// `session-policy.ts` (shared with the codec below).
+export type { Envelope } from "./session-policy";
+
+type Envelope = import("./session-policy").Envelope;
 
 /**
  * Lazy-creation marker left by the middleware when `createIfMissing: "lazy"`:
@@ -149,35 +177,6 @@ const SESSION_CREATE = Symbol.for("ignex.session.create");
  * Contexts are per-request objects, so entries are collected with the request.
  */
 const lazyCreateMarkers = new WeakMap<object, () => Session | Promise<Session>>();
-
-/** Why a session cookie could not be decoded. */
-type DecodeError = "missing" | "invalid-signature" | "invalid-json" | "invalid-id" | "expired";
-
-/**
- * Escape hatch for local experimentation: set `IGNEX_ALLOW_WEAK_SECRET=1` to
- * bypass the strength checks entirely (a one-time loud warning is printed).
- * Never set this in shared/staging/production environments.
- */
-const WEAK_SECRET_BYPASS_ENV = "IGNEX_ALLOW_WEAK_SECRET";
-
-/** Known developer-default secrets that must never reach a real deployment. */
-const KNOWN_DEV_DEFAULTS = new Set([
-  "dev-secret-change-me",
-  "secret",
-  "changeme",
-  "session-secret",
-]);
-
-/**
- * Strict secret checking whenever we cannot PROVE this is a local dev/test
- * process: `production` obviously, but ALSO an unset/empty `NODE_ENV` — the
- * common staging shape (`bun dist/__server.js` with no environment wiring)
- * that the old production-only guard silently let through.
- */
-const isStrictSecretMode = (): boolean => {
-  const nodeEnv = process.env.NODE_ENV;
-  return nodeEnv == null || nodeEnv === "" || nodeEnv === "production" || nodeEnv === "prod";
-};
 
 /**
  * Create a reusable session manager.
@@ -199,43 +198,43 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
   // cookies. Local iteration stays frictionless; the escape hatch exists for
   // deliberate experiments and warns loudly when used. Every ring entry is
   // gated — a previous (verify-only) key is still a forgeable session.
-  const gateSecret = (entry: string | Uint8Array): void => {
-    if (isStrictSecretMode()) {
-      const asString = typeof entry === "string" ? entry : "";
-      if (entry.length < 16 || KNOWN_DEV_DEFAULTS.has(asString)) {
-        if (process.env[WEAK_SECRET_BYPASS_ENV] === "1") {
-          console.warn(
-            "[ignex] IGNEX_ALLOW_WEAK_SECRET=1 — running with a weak session secret; " +
-              "NEVER enable this outside local development.",
-          );
-        } else {
-          const reason =
-            entry.length < 16 ? "of at least 16 characters" : "that is not a known dev default";
-          throw new TypeError(
-            `createSessionManager requires a secret ${reason} outside local development ` +
-              `(NODE_ENV=${process.env.NODE_ENV ?? "<unset>"}). Generate one, e.g.: ` +
-              "`openssl rand -hex 32`, or use devSessionSecret() for local apps.",
-          );
-        }
-      }
-    }
-  };
-  secrets.forEach(gateSecret);
-  const secret = signSecret(secrets);
+  gateSecrets(secrets, "createSessionManager");
   const store = options.store;
   const cookieName = options.cookieName ?? "sid";
   const ttlSeconds = options.ttlSeconds ?? 3600;
   const rolling = options.rolling ?? true;
+  const idleSeconds = options.idleSeconds;
+  const absoluteSeconds = options.absoluteSeconds;
+  // Process-local session version (see SessionManagerOptions.version).
+  let currentVersion = options.version ?? 1;
+  /** Live policy view — `currentVersion` reads lazily so `bumpVersion()` is
+   * visible to every later request. */
+  const policyConfig = {
+    idleSeconds,
+    absoluteSeconds,
+    get currentVersion() {
+      return currentVersion;
+    },
+  };
   const cookieOptions = options.cookieOptions ?? { httpOnly: true, sameSite: "lax", path: "/" };
 
+  // NODE_ENV is fixed for the process, so the strict flag and the Secure
+  // variant of the cookie options are hoisted to construction — a rolling
+  // deployment no longer spreads the options object on every persist().
+  const strictMode = isStrictSecretMode();
+  const cookieOptionsSecure = { ...cookieOptions, secure: true };
+
   // Effective cookie options for a request: apply the `secure` default —
-  // production always sets Secure; dev auto-detects from the request URL so
+  // strict mode (production AND the unwired staging shape) always sets
+  // Secure; explicit local dev auto-detects from the request URL so
   // HTTPS-local hosts get Secure cookies without configuration. An explicit
-  // `cookieOptions.secure` always wins.
+  // `cookieOptions.secure` always wins. (`writeCookie`/`remove` never mutate
+  // the options they receive — they spread — so sharing the hoisted objects
+  // across requests is safe.)
   const effectiveCookieOptions = (ctx: IgnexContext): Partial<Record<string, unknown>> => {
     if (cookieOptions.secure != null) return cookieOptions;
-    const secure = process.env.NODE_ENV === "production" || ctx.req.url.startsWith("https:");
-    return secure ? { ...cookieOptions, secure: true } : cookieOptions;
+    const secure = strictMode || ctx.req.url.startsWith("https:");
+    return secure ? cookieOptionsSecure : cookieOptions;
   };
 
   const now = (): number => Date.now();
@@ -248,68 +247,14 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
 
   const createId = (): string => randomToken(16);
 
-  // Module-level helpers keep the closure below within complexity budget.
-  const parseData = (raw: string | null): Result<SessionData, DecodeError> => {
-    if (!raw || raw === "null") return ok({});
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      return ok(parsed != null && typeof parsed === "object" ? (parsed as SessionData) : {});
-    } catch {
-      return err("invalid-json");
-    }
-  };
-
-  const legacyCreatedAt = (exp: number): number => Math.max(0, exp * 1000 - ttlSeconds * 1000);
-
-  /** Fused decoding remains available for cookies written before creation timestamps existed. */
-  const decodeFused = (raw: string): Result<Envelope, DecodeError> | null => {
-    const opened = verifyWithRing(secrets, (entry) => sessionOpen(raw, entry));
-    if (!opened) return null;
-    const exp = typeof opened.exp === "number" ? Math.floor(opened.exp) : 0;
-    if (opened.id.length === 0) return err("invalid-id");
-    if (exp * 1000 <= now()) return err("expired");
-    const data = parseData(opened.dataJson);
-    return data.ok === false
-      ? data
-      : ok({ id: opened.id, data: data.value, exp, createdAt: legacyCreatedAt(exp) });
-  };
-
-  /** Two-step fallback: verifyCookie + JSON.parse (byte-compatible contract). */
-  const decodeFallback = (raw: string): Result<Envelope, DecodeError> => {
-    const unsigned = verifyWithRing(secrets, (entry) => verifyCookie(raw, entry));
-    if (!unsigned) return err("invalid-signature");
-    try {
-      const payload = JSON.parse(unsigned) as {
-        id?: unknown;
-        data?: unknown;
-        exp?: unknown;
-        createdAt?: unknown;
-      };
-      if (typeof payload.id !== "string" || payload.id.length === 0) return err("invalid-id");
-      const exp = typeof payload.exp === "number" ? payload.exp : Math.floor(now() / 1000);
-      if (exp * 1000 <= now()) return err("expired");
-      const data =
-        payload.data != null && typeof payload.data === "object"
-          ? (payload.data as SessionData)
-          : {};
-      const createdAt =
-        typeof payload.createdAt === "number" && Number.isFinite(payload.createdAt)
-          ? payload.createdAt
-          : legacyCreatedAt(exp);
-      return ok({ id: payload.id, data, exp, createdAt });
-    } catch {
-      return err("invalid-json");
-    }
-  };
-
-  const decodeEnvelope = (raw: string | undefined): Result<Envelope, DecodeError> => {
-    if (!raw) return err("missing");
-    if (fusionEnabled) return decodeFused(raw) ?? decodeFallback(raw);
-    return decodeFallback(raw);
-  };
-
-  const encodeEnvelope = (envelope: Envelope): string =>
-    signCookie(JSON.stringify(envelope), secret);
+  // The envelope codec (fused legacy path + two-step fallback) lives in
+  // `session-policy.ts` — the wire format is that module's contract.
+  const { decodeEnvelope, encodeEnvelope } = createEnvelopeCodec({
+    secrets,
+    ttlSeconds,
+    fusionEnabled,
+    now,
+  });
 
   const makeSession = (
     ctx: IgnexContext,
@@ -358,6 +303,8 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
       id: session.id,
       exp: Math.floor(session.expiresAt / 1000),
       createdAt: session.createdAt,
+      lastSeen: now(),
+      ver: currentVersion,
     };
     if (store) {
       return store.set(session.id, session.data, { expiresAt: session.expiresAt }).then(() => {
@@ -406,6 +353,11 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
     const raw = readRequestCookie(ctx.req.headers.get("cookie"), cookieName);
     const envelope = decodeEnvelope(raw);
     if (envelope.ok === false) {
+      // Expired is routine churn (SIEM noise); signature/json/id failures
+      // are tamper signals worth an event.
+      if (envelope.error !== "missing" && envelope.error !== "expired") {
+        emitSecurityEvent("session_tampered", ctx, `cookie rejected: ${envelope.error}`);
+      }
       // A tampered/expired/malformed session cookie is treated as missing AND
       // cleared from the client — otherwise a bad cookie lingers forever or
       // mints a fresh session on every request (session churn). "missing" is
@@ -419,9 +371,20 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
     }
     const { id, data: envelopeData, exp } = envelope.value;
 
+    // Session-policy bounds (checked on the SIGNED envelope — the client
+    // cannot stretch them). A policy death is an EXPIRY, not a tamper
+    // signal — clear the cookie, stay silent.
+    if (policyDeathReason(envelope.value, policyConfig, now()) !== null) {
+      ctx.cookie[cookieName]?.remove(
+        effectiveCookieOptions(ctx) as Partial<Record<string, unknown>>,
+      );
+      return null;
+    }
+
     if (store) {
       return store.get(id).then((stored) => {
         if (!stored) {
+          emitSecurityEvent("session_tampered", ctx, "store row missing for a valid cookie");
           // The envelope decoded but the store row is gone (restart, expiry
           // sweep, evicted entry). Clear the cookie like the tamper case —
           // otherwise every subsequent request re-decodes + store-lookups a
@@ -470,8 +433,22 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
     ): HookResult | Promise<HookResult> => {
       if (rolling && !existing.isNew) {
         // Extend the expiry and persist ONCE. (`touch()` would also persist —
-        // a redundant second store + cookie write per rolling request.)
-        existing.expiresAt = expiresAtFor();
+        // a redundant second store + cookie write per rolling request.) The
+        // absolute ceiling, when set, caps the extension: rolling refreshes
+        // cannot outlive `createdAt + absoluteSeconds`.
+        const extended = clampedRollingExpiry(
+          expiresAtFor(),
+          existing.createdAt,
+          absoluteSeconds,
+          now(),
+        );
+        if (extended === null) {
+          ctx.cookie[cookieName]?.remove(
+            effectiveCookieOptions(ctx) as Partial<Record<string, unknown>>,
+          );
+          return continueHook(ctx);
+        }
+        existing.expiresAt = extended;
         const p = persist(ctx, existing);
         if (p instanceof Promise) {
           return p.then(() => {
@@ -530,5 +507,14 @@ export const createSessionManager = (options: SessionManagerOptions): SessionMan
     store?.close?.();
   };
 
-  return { load, loadOrCreate, middleware, close };
+  return {
+    load,
+    loadOrCreate,
+    middleware,
+    bumpVersion: (): number => {
+      currentVersion += 1;
+      return currentVersion;
+    },
+    close,
+  };
 };

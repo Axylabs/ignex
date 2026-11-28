@@ -103,20 +103,8 @@ describe("FormData parsing (interpreted path)", () => {
     await expect(res.json()).resolves.toEqual({ name: "data.bin", size: 3, bytes: 3 });
   });
 
-  it("treats a malformed JSON body as a 400 ParseError, not a 500", async () => {
-    const res = await inject(
-      app(async (ctx) => ctx.json({ parsed: await ctx.body.json() })),
-      {
-        method: "POST",
-        url: "/",
-        headers: { "content-type": "application/json" },
-        body: "{not-json",
-      },
-    );
-
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toMatchObject({ code: "BODY_PARSE_ERROR" });
-  });
+  // Malformed-JSON → 400 BODY_PARSE_ERROR is pinned by body.test.ts; not
+  // repeated per content-type.
 
   it("auto-selects no body for GET (matches createLazyBody semantics)", async () => {
     const res = await inject(

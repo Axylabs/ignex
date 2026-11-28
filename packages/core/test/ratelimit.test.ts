@@ -16,7 +16,9 @@ import {
   type SlidingWindowEntry,
   type TokenBucketEntry,
 } from "../src/data/ratelimit.js";
+import { createContext } from "../src/http/context";
 import { createApp, rateLimit } from "../src/index.js";
+import { setUser } from "../src/security/auth";
 
 const req = (url: string) => new Request(`http://x${url}`);
 
@@ -206,5 +208,73 @@ describe("rate-limit property invariants", () => {
       ),
       { numRuns: 100 },
     );
+  });
+});
+
+/**
+ * Identity keying (`key: "auto"` default) — authenticated requests budget by
+ * SUBJECT, not ip: one person gets one quota across devices, and a shared-NAT
+ * office cannot exhaust one employee's bucket. Anonymous requests keep ip
+ * buckets; `key: "ip"` restores the historic behavior for everyone.
+ */
+describe("identity keying (key: auto | ip)", () => {
+  /** Build a ctx the way the plugin's key generator reads it. */
+  const ctxWith = (user: { sub: string } | null, ip: string) => {
+    const ctx = createContext(new Request(`http://localhost/x`), {});
+    Object.defineProperty(ctx, "ip", { value: ip, configurable: true });
+    if (user) setUser(ctx, user);
+    return ctx;
+  };
+
+  const limiter = () => rateLimit({ maxRequests: 1, windowMs: 60_000, trustProxy: false });
+
+  it("keys authenticated requests by subject: the same sub shares one bucket across ips", async () => {
+    const plugin = limiter();
+    const aliceA = ctxWith({ sub: "alice" }, "10.0.0.1");
+    const aliceB = ctxWith({ sub: "alice" }, "10.0.0.2");
+
+    expect(await plugin.onRequest?.(aliceA as never)).not.toBeInstanceOf(Response);
+    // Same subject, different ip: the SAME budget — 429.
+    expect(await plugin.onRequest?.(aliceB as never)).toBeInstanceOf(Response);
+  });
+
+  it("keeps different subjects on independent buckets at the same ip", async () => {
+    const plugin = limiter();
+    const alice = ctxWith({ sub: "alice" }, "10.0.0.1");
+    const bob = ctxWith({ sub: "bob" }, "10.0.0.1");
+
+    expect(await plugin.onRequest?.(alice as never)).not.toBeInstanceOf(Response);
+    // Different subject, same NAT ip: independent budget.
+    expect(await plugin.onRequest?.(bob as never)).not.toBeInstanceOf(Response);
+  });
+
+  it("keys anonymous requests by ip under auto (unchanged)", async () => {
+    const plugin = limiter();
+    const anonA = ctxWith(null, "10.9.9.9");
+    const anonB = ctxWith(null, "10.9.9.9");
+    expect(await plugin.onRequest?.(anonA as never)).not.toBeInstanceOf(Response);
+    expect(await plugin.onRequest?.(anonB as never)).toBeInstanceOf(Response);
+  });
+
+  it("key: 'ip' restores pure-ip buckets even for authenticated users", async () => {
+    const plugin = rateLimit({ maxRequests: 1, windowMs: 60_000, trustProxy: false, key: "ip" });
+    const aliceA = ctxWith({ sub: "alice" }, "10.0.0.1");
+    const aliceB = ctxWith({ sub: "alice" }, "10.0.0.2");
+    expect(await plugin.onRequest?.(aliceA as never)).not.toBeInstanceOf(Response);
+    // Different ip → different bucket despite the same subject.
+    expect(await plugin.onRequest?.(aliceB as never)).not.toBeInstanceOf(Response);
+  });
+
+  it("an explicit keyGenerator always wins over the tiering default", async () => {
+    const plugin = rateLimit({
+      maxRequests: 1,
+      windowMs: 60_000,
+      keyGenerator: () => "tenant:acme",
+    });
+    const a = ctxWith({ sub: "alice" }, "10.0.0.1");
+    const b = ctxWith({ sub: "bob" }, "10.0.0.2");
+    expect(await plugin.onRequest?.(a as never)).not.toBeInstanceOf(Response);
+    // Both keyed "tenant:acme" → the second trips.
+    expect(await plugin.onRequest?.(b as never)).toBeInstanceOf(Response);
   });
 });

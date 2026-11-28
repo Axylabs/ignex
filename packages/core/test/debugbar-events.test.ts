@@ -52,7 +52,7 @@ const appWith = (
   handler(req: Request, srv?: unknown): Promise<Response>;
 } =>
   createApp({
-    plugins: [debugbar({ enabled: true, path: "/__debugbar", ...options })],
+    plugins: [debugbar({ enabled: true, token: "", path: "/__debugbar", ...options })],
     router: createRouter(),
     handler: () => new Response("ok"),
   });

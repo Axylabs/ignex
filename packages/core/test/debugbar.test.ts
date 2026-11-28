@@ -406,7 +406,7 @@ describe("SystemProfiler", () => {
 describe("debugbar plugin (AOT-style interception)", () => {
   it("traces requests and serves the dashboard + APIs", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true, captureBody: true })],
+      plugins: [debugbar({ enabled: true, token: "", captureBody: true })],
       handler: async (ctx) => {
         await ctx.debug.span("do work", "custom", async () => {
           await sleep(1);
@@ -488,7 +488,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("supports q/method/status request filters and exposes meta fields", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         if (ctx.method === "GET" && ctx.url.pathname === "/health") {
           return ctx.json({ ok: true });
@@ -538,7 +538,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("captures request bodies and replays the request through the server", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true, captureBody: true })],
+      plugins: [debugbar({ enabled: true, token: "", captureBody: true })],
       handler: async (ctx) => {
         if (ctx.method === "POST") {
           const body = await ctx.req.text();
@@ -582,7 +582,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
   it("captures request AND response bodies by default (and skips streams)", async () => {
     const sseStarted: (() => void) | null = null;
     const app = createApp({
-      plugins: [debugbar({ enabled: true })], // captureBody defaults to ON
+      plugins: [debugbar({ enabled: true, token: "" })], // captureBody defaults to ON
       handler: async (ctx) => {
         if (ctx.method === "POST" && ctx.url.pathname === "/echo") {
           const body = (await ctx.req.json()) as { msg: string };
@@ -653,7 +653,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("captures db queries with results through the per-request debug API", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         const rows = (await ctx.debug.query("SELECT id FROM orders", [], async () => [
           { id: "o1" },
@@ -683,7 +683,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("captures handler errors with stacks and lists them", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async () => {
         throw new Error("handler exploded");
       },
@@ -708,7 +708,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("serves system stats and KT knowledge", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true, serviceName: "demo" })],
+      plugins: [debugbar({ enabled: true, token: "", serviceName: "demo" })],
       handler: () => new Response("ok"),
     });
     server = loopingServer(app);
@@ -743,7 +743,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
 
   it("KT documents the DB actions observed across retained requests", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
       handler: async (ctx) => {
         if (ctx.url.pathname === "/users") {
           await ctx.debug.query(
@@ -795,7 +795,9 @@ describe("debugbar plugin (AOT-style interception)", () => {
     writeFileSync(join(sub, "auth.md"), "# Auth guide\nHow sessions work.\n", "utf8");
 
     const app = createApp({
-      plugins: [debugbar({ enabled: true, docsPaths: [dir], manifestPaths: [], sdkPaths: [] })],
+      plugins: [
+        debugbar({ enabled: true, token: "", docsPaths: [dir], manifestPaths: [], sdkPaths: [] }),
+      ],
       handler: () => new Response("ok"),
     });
     server = loopingServer(app);
@@ -945,7 +947,7 @@ describe("debugbar plugin (AOT-style interception)", () => {
     });
     try {
       const app = createApp({
-        plugins: [debugbar({ enabled: true })],
+        plugins: [debugbar({ enabled: true, token: "" })],
         handler: () => new Response("ok"),
       });
       await app.init();
@@ -978,7 +980,7 @@ describe("debugbar plugin (interpreted router)", () => {
       });
     const app = createApp({
       router,
-      plugins: [debugbar({ enabled: true })],
+      plugins: [debugbar({ enabled: true, token: "" })],
     });
     server = loopingServer(app);
 
@@ -1036,6 +1038,7 @@ describe("debugbar data panels", () => {
   it("serves /api/jobs from an injected job store", async () => {
     const plugin = debugbar({
       enabled: true,
+      token: "",
       path: "/__debugbar",
       data: {
         jobs: {
@@ -1065,6 +1068,7 @@ describe("debugbar data panels", () => {
   it("serves /api/routes from an injected provider", async () => {
     const plugin = debugbar({
       enabled: true,
+      token: "",
       path: "/__debugbar",
       data: {
         routes: async () => [{ method: "GET", path: "/health", file: "health.get.ts" }],
@@ -1083,7 +1087,7 @@ describe("debugbar data panels", () => {
   });
 
   it("reports jobs as disabled when no store is wired", async () => {
-    const plugin = debugbar({ enabled: true, path: "/__debugbar" });
+    const plugin = debugbar({ enabled: true, token: "", path: "/__debugbar" });
     const app = createApp({
       plugins: [plugin],
       router: createRouter(),
@@ -1098,6 +1102,7 @@ describe("debugbar data panels", () => {
     let cleared = 0;
     const plugin = debugbar({
       enabled: true,
+      token: "",
       path: "/__debugbar",
       data: {
         nova: () => ({
@@ -1184,7 +1189,7 @@ describe("debugbar data panels", () => {
   });
 
   it("reports nova as not wired when no data.nova probe is configured", async () => {
-    const plugin = debugbar({ enabled: true, path: "/__debugbar" });
+    const plugin = debugbar({ enabled: true, token: "", path: "/__debugbar" });
     const app = createApp({
       plugins: [plugin],
       router: createRouter(),
@@ -1198,6 +1203,7 @@ describe("debugbar data panels", () => {
     // and a throwing probe degrades to the same disabled state
     const broken = debugbar({
       enabled: true,
+      token: "",
       path: "/__db2",
       data: {
         nova: () => {
@@ -1253,7 +1259,7 @@ describe("debugbar audit regressions", () => {
 
   it("includes non-throwing 5xx responses in errors and application insights", async () => {
     const app = createApp({
-      plugins: [debugbar({ enabled: true, persist: false })],
+      plugins: [debugbar({ enabled: true, token: "", persist: false })],
       handler: (ctx) => ctx.json({ unavailable: true }, { status: 503 }),
     });
     await run(app, "/unavailable");

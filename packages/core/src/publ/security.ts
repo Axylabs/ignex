@@ -4,6 +4,19 @@
  * by section banner — move-only; `export` statements verbatim).
  */
 
+export type {
+  SecurityAuditOptions,
+  SecurityEvent,
+  SecurityEventContext,
+  SecurityEventKind,
+  SecurityEventSink,
+} from "../security/audit";
+export {
+  emitSecurityEvent,
+  getSecurityEventSink,
+  securityAudit,
+  setSecurityEventSink,
+} from "../security/audit";
 // ── security ────────────────────────────────────────────────────
 export type { AuthUser, JwtAuthOptions } from "../security/auth";
 export {
@@ -58,6 +71,8 @@ export {
   verifyBoolWithRing,
   verifyWithRing,
 } from "../security/keyring";
+export type { Sealer, SealerOptions } from "../security/sealed";
+export { createSealer } from "../security/sealed";
 export type {
   Session,
   SessionManager,
@@ -72,3 +87,9 @@ export {
   createSqliteSessionStore,
   getSession,
 } from "../security/session";
+export type {
+  WebhookSignature,
+  WebhookSignOptions,
+  WebhookVerifyOptions,
+} from "../security/webhook";
+export { signWebhook, verifyWebhook } from "../security/webhook";

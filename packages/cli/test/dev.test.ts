@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isValidPort, normalizeOutDir, shouldIgnore } from "../src/utils/dev.js";
+import { isEnvFile, isValidPort, normalizeOutDir, shouldIgnore } from "../src/utils/dev.js";
 
 /**
  * Platform-appropriate absolute project root. These helpers delegate to
@@ -47,6 +47,26 @@ describe("shouldIgnore", () => {
     expect(shouldIgnore("bun.lockb", ".ignex", ROOT)).toBe(true);
     expect(shouldIgnore("package-lock.json", ".ignex", ROOT)).toBe(true);
     expect(shouldIgnore(".ignex-cache.json", ".ignex", ROOT)).toBe(true);
+  });
+
+  it("ignores SQLite write-ahead sidecars (the restart-loop fix)", () => {
+    // The auth/jobs stores touch these CONTINUOUSLY while the server runs —
+    // each write used to trigger a rebuild+restart (29 restarts in 15s under
+    // session traffic). WAL/SHM/journal never change build output.
+    expect(shouldIgnore("data/auth.db-wal", ".ignex", ROOT)).toBe(true);
+    expect(shouldIgnore("data/auth.db-shm", ".ignex", ROOT)).toBe(true);
+    expect(shouldIgnore("data/jobs.db-journal", ".ignex", ROOT)).toBe(true);
+    // The main db file still triggers a rebuild on the rare checkpoint — the
+    // cached-build rule in dev.ts makes that a no-op for the running server.
+    expect(shouldIgnore("data/auth.db", ".ignex", ROOT)).toBe(false);
+  });
+
+  it("isEnvFile detects env files for the restart-only path", () => {
+    expect(isEnvFile(".env", ROOT)).toBe(true);
+    expect(isEnvFile(".env.local", ROOT)).toBe(true);
+    expect(isEnvFile(".env.docker", ROOT)).toBe(true);
+    expect(isEnvFile("src/config/env.ts", ROOT)).toBe(false);
+    expect(isEnvFile("env.ts", ROOT)).toBe(false);
   });
 
   it("does not ignore route/source files", () => {

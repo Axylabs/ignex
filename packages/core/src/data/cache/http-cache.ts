@@ -67,7 +67,11 @@ export class HttpResponseCache {
   key(req: Request, vary: string[] = []): string {
     const url = new URL(req.url);
 
-    const varyKey = vary.map((h) => `${h.toLowerCase()}=${req.headers.get(h) ?? ""}`).join("|");
+    // Values percent-encoded: a hostile `a: x|b=y` header used to collide
+    // with a victim's distinct `a: x` + `b: y|b=z` tuple on the same key.
+    const varyKey = vary
+      .map((h) => `${h.toLowerCase()}=${encodeURIComponent(req.headers.get(h) ?? "")}`)
+      .join("|");
 
     return `${req.method}:${url.origin}:${url.pathname}${url.search}:${varyKey}`;
   }

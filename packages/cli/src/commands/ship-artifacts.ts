@@ -30,6 +30,7 @@ import { exists, readTextFile } from "../utils/fs.js";
 import { info, step } from "../utils/logger.js";
 import { writeScaffold } from "../utils/scaffold.js";
 import { generateHexSecret, generateSecret } from "../utils/secrets.js";
+import { validateDeployInputs } from "../utils/validate-deploy.js";
 
 /** Deployment styles `ignex ship` can prepare. */
 export const SHIP_STYLES = ["docker", "systemd", "ci"] as const;
@@ -94,6 +95,18 @@ async function writeShipFile(
  */
 export async function generateArtifacts(options: ShipOptions): Promise<void> {
   const { root, style, domain, port, healthPath, projectName } = options;
+  // Every generated artifact interpolates these — validate before the first
+  // template call (root-run install.sh, CI workflows, Caddyfile, env files).
+  validateDeployInputs({
+    projectName,
+    user: options.user,
+    appDir: options.appDir,
+    port,
+    healthPath,
+    domain,
+    ...(options.deployHost !== undefined ? { deployHost: options.deployHost } : {}),
+    ...(options.deployDir !== undefined ? { deployDir: options.deployDir } : {}),
+  });
   const unitOpts = {
     name: projectName,
     user: options.user,
@@ -118,8 +131,11 @@ export async function generateArtifacts(options: ShipOptions): Promise<void> {
       sessionSecret,
     };
     await writeShipFile(root, "docker-compose.yml", composeTemplate(composeOpts), options);
-    await writeShipFile(root, ".env.docker", dockerEnvTemplate(composeOpts), options);
-    info("Generated MongoDB credentials + SESSION_SECRET into .env.docker — keep it out of git.");
+    // 0600 — fresh Mongo credentials + SESSION_SECRET live in this file.
+    await writeShipFile(root, ".env.docker", dockerEnvTemplate(composeOpts), options, 0o600);
+    info(
+      "Generated MongoDB credentials + SESSION_SECRET into .env.docker (mode 600) — keep it out of git.",
+    );
   }
 
   if (style === "docker" || style === "systemd") {
@@ -204,7 +220,15 @@ export async function ensureEnvFile(root: string, dryRun: boolean): Promise<bool
     return false;
   }
   copyFileSync(join(root, ".env.example"), join(root, ".env"));
-  info("Created .env from .env.example.");
+  // copyFileSync preserves the SOURCE mode (0644 in a fresh checkout) — the
+  // env file will hold live secrets after the fill step, so tighten to 0600
+  // now (no-op on Windows / exotic mounts is acceptable).
+  try {
+    await import("node:fs").then((fs) => fs.chmodSync(join(root, ".env"), 0o600));
+  } catch {
+    /* non-POSIX */
+  }
+  info("Created .env from .env.example (mode 600).");
   return true;
 }
 

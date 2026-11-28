@@ -309,3 +309,59 @@ describe("body property round-trips", () => {
     );
   });
 });
+
+/**
+ * Request-level `Content-Encoding` is NOT a decompression instruction: ignex
+ * reads bodies as bounded wire bytes and parses them per content-type. A
+ * smuggling attempt (gzip-labeled bytes under application/json) must fail as
+ * a bounded 400 client error — never decode, never 500, never unbounded.
+ */
+describe("request content-encoding is ignored (no transparent decode)", () => {
+  const jsonReq = (body: string, headers: Record<string, string> = {}): Request =>
+    new Request("http://x/submit", {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
+
+  it("parses normally when a client labels the request content-encoding", async () => {
+    // Header ignored: the JSON body is plain bytes regardless of the label.
+    const body = createLazyBody(jsonReq('{"a":1}', { "content-encoding": "gzip" }));
+    await expect(body.json()).resolves.toEqual({ a: 1 });
+  });
+
+  it("400s actual gzip bytes labeled as JSON (no decode attempt, no 500)", async () => {
+    // Real DEFLATE/gzip stream bytes (deflate of a JSON payload), sent with a
+    // JSON content-type — a decompression-smuggling shape.
+    const stream = new Blob([
+      new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]),
+    ]);
+    const body = createLazyBody(
+      new Request("http://x/submit", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-encoding": "gzip" },
+        body: stream.stream(),
+        duplex: "half",
+      }),
+    );
+    await expect(body.json()).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("keeps the wire-byte cap as the bomb bound (chunked, no content-length)", async () => {
+    // An "endless" gzip bomb attempt is bounded by the size cap on the RAW
+    // bytes — the cap is enforced before any parse, so there is no
+    // decompression amplification surface.
+    const chunk = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03]);
+    const big = new Blob([chunk, chunk, chunk, chunk, chunk]).stream();
+    const body = createLazyBody(
+      new Request("http://x/submit", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-encoding": "gzip" },
+        body: big,
+        duplex: "half",
+      }),
+      { maxJsonBytes: 16 },
+    );
+    await expect(body.json()).rejects.toMatchObject({ status: 413 });
+  });
+});

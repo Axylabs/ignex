@@ -19,6 +19,7 @@ import { faultMark } from "./fault-capture";
 import { failingOrigin, summarizeFailureFrames } from "./frames";
 import { LEVEL_RANK } from "./logs";
 import { applySchema } from "./persist-schema";
+import { redactHeaderRecord } from "./redaction";
 import type {
   FaultMark,
   HistoryQuery,
@@ -98,10 +99,37 @@ export class ObservatoryDb {
     try {
       const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
       if (dir && path !== ":memory:") {
-        const { mkdirSync } = await import("node:fs");
-        mkdirSync(dir, { recursive: true });
+        const fs = await import("node:fs");
+        fs.mkdirSync(dir, { recursive: true });
+        // The observatory holds request traces (URLs, bodies) and logs —
+        // operator-private by definition. Best-effort tighten to 0700/0600;
+        // a failure (Windows, exotic mounts) never takes the app down.
+        try {
+          fs.chmodSync(dir, 0o700);
+        } catch {
+          /* non-POSIX or read-only parent */
+        }
       }
       const db = new Database(path);
+      if (path !== ":memory:") {
+        try {
+          const fs = await import("node:fs");
+          fs.chmodSync(path, 0o600);
+          // WAL sidecars may not exist yet; tighten them opportunistically.
+          try {
+            fs.chmodSync(`${path}-wal`, 0o600);
+          } catch {
+            /* not created yet */
+          }
+          try {
+            fs.chmodSync(`${path}-shm`, 0o600);
+          } catch {
+            /* not created yet */
+          }
+        } catch {
+          /* non-POSIX */
+        }
+      }
       db.run("PRAGMA journal_mode=WAL");
       db.run("PRAGMA busy_timeout=3000");
       // Tables + best-effort column migrations (adds `fault`/`fault_span_id`
@@ -199,9 +227,13 @@ export class ObservatoryDb {
         t.fault ? JSON.stringify(t.fault) : null,
         t.faultSpanId ?? null,
         t.request.url,
-        JSON.stringify(t.request.headers),
+        // Redacted AT THE PERSISTENCE BOUNDARY: `authorization`/`cookie` and
+        // friends must not sit in a world-readable SQLite file for the whole
+        // retention window. The in-memory ring keeps raw values (live replay
+        // stays faithful); what leaves the process is safe by construction.
+        JSON.stringify(redactHeaderRecord(t.request.headers)),
         t.request.body,
-        t.responseHeaders ? JSON.stringify(t.responseHeaders) : null,
+        t.responseHeaders ? JSON.stringify(redactHeaderRecord(t.responseHeaders)) : null,
         t.responseBody,
         t.responseBodyTruncated ? 1 : 0,
         t.dbTimeMs,

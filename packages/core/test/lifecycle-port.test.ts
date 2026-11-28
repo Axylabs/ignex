@@ -24,17 +24,9 @@ const hookApp = (
 ) => createApp({ lifecycle, handler });
 
 describe("beforeHandle", () => {
-  it("can short-circuit the route handler by returning a Response", async () => {
-    const res = await inject(
-      hookApp({
-        beforeHandle: [hook(() => ctxFromHook("short-circuit", 401))],
-      }),
-      { url: "/" },
-    );
-
-    expect(res.status).toBe(401);
-    await expect(res.text()).resolves.toBe("short-circuit");
-  });
+  // Short-circuit-on-first-Response itself is pinned by lifecycle.test.ts
+  // ("halts immediately when a pre stage returns a Response"); here only the
+  // ordering nuances stay.
 
   it("runs hooks in registration order", async () => {
     const order: string[] = [];
@@ -83,18 +75,8 @@ describe("afterHandle / mapResponse", () => {
     expect(seen).toEqual([202]);
   });
 
-  it("mapResponse can replace the final response", async () => {
-    const app = hookApp(
-      {
-        mapResponse: [hook(() => new Response("mapped", { status: 201 }))],
-      },
-      () => new Response("original", { status: 200 }),
-    );
-
-    const res = await inject(app, { url: "/" });
-    expect(res.status).toBe(201);
-    await expect(res.text()).resolves.toBe("mapped");
-  });
+  // mapResponse replacement is pinned by lifecycle.test.ts ("lets a post
+  // stage replace the response"); not repeated here.
 });
 
 describe("transform / derive (ctx mutation)", () => {
@@ -133,31 +115,8 @@ describe("transform / derive (ctx mutation)", () => {
   });
 });
 
-describe("afterResponse (observe-only)", () => {
-  it("cannot replace the final response", async () => {
-    const app = hookApp({
-      afterResponse: [hook(() => new Response("ignored", { status: 418 }))],
-    });
-
-    const res = await inject(app, { url: "/" });
-    expect(res.status).toBe(200);
-    await expect(res.text()).resolves.toBe("ok");
-  });
-
-  it("a throwing afterResponse hook does not corrupt the finalized response", async () => {
-    const app = hookApp({
-      afterResponse: [
-        hook(() => {
-          throw new Error("observe boom");
-        }),
-      ],
-    });
-
-    const res = await inject(app, { url: "/" });
-    expect(res.status).toBe(200);
-    await expect(res.text()).resolves.toBe("ok");
-  });
-});
+// afterResponse observe-only semantics (cannot replace, throw-safe) are
+// pinned by lifecycle.test.ts; not repeated here.
 
 describe("request / parse ordering", () => {
   it("runs the full documented pre-handler stage order", async () => {
@@ -247,8 +206,3 @@ describe("promise-return values", () => {
     expect(order).toEqual(["plugin-onRequest", "app-beforeHandle"]);
   });
 });
-
-// Local helper — keeps short-circuit hooks concise.
-function ctxFromHook(text: string, status = 200): Response {
-  return new Response(text, { status, headers: { "content-type": "text/plain" } });
-}

@@ -96,25 +96,30 @@ export const markDecoratedResponse = (response: Response): void => {
 export const applyInitHeaders = (target: Headers, init: unknown): void => {
   if (!init) return;
 
+  // Values are sanitized with the SAME strip-the-control-chars convention as
+  // every other reply-path accumulator: this sink is reachable with
+  // request-derived values (`ctx.json(data, { headers })` echoing a hostile
+  // header), and a raw CR/LF would make the runtime `Headers.set` throw — a
+  // 500 where the framework's stated convention keeps the request healthy.
   if (
     init instanceof Headers ||
     (typeof (init as { forEach?: unknown }).forEach === "function" && !Array.isArray(init))
   ) {
     (init as Headers).forEach((value, key) => {
-      target.set(key, value);
+      target.set(key, sanitizeHeaderValue(value));
     });
     return;
   }
 
   if (Array.isArray(init)) {
     for (const [k, v] of init as Array<[string, string | undefined]>) {
-      if (v !== undefined) target.set(k, v);
+      if (v !== undefined) target.set(k, sanitizeHeaderValue(v));
     }
     return;
   }
 
   for (const [k, v] of Object.entries(init as Record<string, string | undefined>)) {
-    if (v != null) target.set(k, String(v));
+    if (v != null) target.set(k, sanitizeHeaderValue(String(v)));
   }
 };
 

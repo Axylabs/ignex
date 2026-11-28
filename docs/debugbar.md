@@ -183,16 +183,24 @@ expression is kept rather than guessed. The debug primitives themselves are not
 part of the root barrel either (`@ignex/core/debug` only, D-015), so even
 before tree-shaking runs a production bundle has no path to the debug graph.
 
-**Token auth never rides in API query strings.** With `token` set, endpoints
-accept the `x-debugbar-token` header or the path-scoped HttpOnly
-`__debugbar_token` cookie. Visiting `/__debugbar/?token=…` once performs the
-handshake: the token is validated in constant time, an HttpOnly cookie is set
-(scoped to the dashboard mount), and the request redirects to the token-less
-path — so the token does not persist in per-request URLs, access logs, or
-referrers. The cookie also carries `Secure` on HTTPS. The shared endpoint table
-enforces the same gate in AOT and interpreted-router modes, including SSE ticket
-minting; only static assets and the ticket-consuming stream use their documented
+**Token auth never rides in API query strings.** Endpoints accept the
+`x-debugbar-token` header or the path-scoped HttpOnly `__debugbar_token`
+cookie. Visiting `/__debugbar/?token=…` once performs the handshake: the token
+is validated in constant time, an HttpOnly cookie is set (scoped to the
+dashboard mount), and the request redirects to the token-less path — so the
+token does not persist in per-request URLs, access logs, or referrers. The
+cookie also carries `Secure` on HTTPS. The shared endpoint table enforces the
+same gate in AOT and interpreted-router modes, including SSE ticket minting;
+only static assets and the ticket-consuming stream use their documented
 public/ticket mechanisms.
+
+**The gate is armed by default.** Leaving `token` unset generates an ephemeral
+token at boot and the console prints the one-shot `?token=` URL — the
+dashboard is a window onto credentials, request bodies and process state, so
+debug mode never silently serves it open. Pass an explicit string to use your
+own value; `token: ""` restores the open gate for a deliberate loopback-only
+setup (the MCP debugger and scripts authenticate with the
+`x-debugbar-token` header / `IGNEX_DEBUGBAR_TOKEN`).
 
 The dashboard is served at `http://localhost:<port>/__debugbar/` (the bare
 mount redirects there). When the debugbar is active, its URL is **logged to

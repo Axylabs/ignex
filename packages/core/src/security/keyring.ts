@@ -46,6 +46,74 @@ export const signSecret = (input: SecretInput): string | Uint8Array => {
 };
 
 /**
+ * Escape hatch for local experimentation: set `IGNEX_ALLOW_WEAK_SECRET=1` to
+ * bypass the strength checks entirely (a loud warning is printed per gated
+ * construction). Never set this in shared/staging/production environments.
+ */
+export const WEAK_SECRET_BYPASS_ENV = "IGNEX_ALLOW_WEAK_SECRET";
+
+/** Known developer-default secrets that must never reach a real deployment. */
+const KNOWN_DEV_DEFAULTS = new Set([
+  "dev-secret-change-me",
+  "secret",
+  "changeme",
+  "session-secret",
+]);
+
+/**
+ * Strict secret checking whenever we cannot PROVE this is a local dev/test
+ * process: `production` obviously, but ALSO an unset/empty `NODE_ENV` — the
+ * common staging shape (`bun dist/__server.js` with no environment wiring)
+ * that a production-only guard silently lets through.
+ */
+export const isStrictSecretMode = (): boolean => {
+  const nodeEnv = process.env.NODE_ENV;
+  return nodeEnv == null || nodeEnv === "" || nodeEnv === "production" || nodeEnv === "prod";
+};
+
+/**
+ * Strength-gate ONE ring entry: at least 16 characters/bytes and not a known
+ * dev default whenever {@link isStrictSecretMode}. A weak or well-known dev
+ * default secret must never ship — sessions, JWTs, signed cookies and CSRF
+ * tokens are all forgeable with it, which is a boot-time configuration error,
+ * not a runtime degradation.
+ *
+ * @param entry - The ring entry to check.
+ * @param what  - Name of the constructing factory (error message context).
+ * @throws TypeError when the entry is weak outside explicit local development
+ *   (`NODE_ENV=development|test`) and `IGNEX_ALLOW_WEAK_SECRET=1` is unset.
+ */
+export const gateSecret = (entry: string | Uint8Array, what: string): void => {
+  if (!isStrictSecretMode()) return;
+  const asString = typeof entry === "string" ? entry : "";
+  if (entry.length < 16 || KNOWN_DEV_DEFAULTS.has(asString)) {
+    if (process.env[WEAK_SECRET_BYPASS_ENV] === "1") {
+      console.warn(
+        "[ignex] IGNEX_ALLOW_WEAK_SECRET=1 — running with a weak secret; " +
+          "NEVER enable this outside local development.",
+      );
+    } else {
+      const reason =
+        entry.length < 16 ? "of at least 16 characters" : "that is not a known dev default";
+      throw new TypeError(
+        `${what} requires a secret ${reason} outside local development ` +
+          `(NODE_ENV=${process.env.NODE_ENV ?? "<unset>"}). Generate one, e.g.: ` +
+          "`openssl rand -hex 32`, or use devSessionSecret() for local apps.",
+      );
+    }
+  }
+};
+
+/**
+ * Strength-gate a whole ring — every entry, not just the current one: a
+ * previous (verify-only) key is still a forgeable secret for everything it
+ * signed before rotation.
+ */
+export const gateSecrets = (ring: readonly (string | Uint8Array)[], what: string): void => {
+  for (const entry of ring) gateSecret(entry, what);
+};
+
+/**
  * Try a verification attempt against every ring entry, in order (current
  * first). `attempt` returns the verified payload or `null` — the first
  * non-null result wins; `null` means no ring entry accepted the input.
@@ -53,8 +121,19 @@ export const signSecret = (input: SecretInput): string | Uint8Array => {
 export const verifyWithRing = <T>(
   input: SecretInput,
   attempt: (secret: string | Uint8Array) => T | null,
+): T | null => verifyRing(normalizeSecrets(input), attempt);
+
+/**
+ * Try a verification attempt over an ALREADY-NORMALIZED ring — no re-validate
+ * + array copy per call. Every credential-verifying factory normalizes its
+ * ring ONCE at construction and then verifies per REQUEST (sessions, JWTs,
+ * cookies, CSRF), so the hot path takes this directly.
+ */
+export const verifyRing = <T>(
+  ring: readonly (string | Uint8Array)[],
+  attempt: (secret: string | Uint8Array) => T | null,
 ): T | null => {
-  for (const secret of normalizeSecrets(input)) {
+  for (const secret of ring) {
     const result = attempt(secret);
     if (result !== null) return result;
   }
@@ -68,4 +147,15 @@ export const verifyWithRing = <T>(
 export const verifyBoolWithRing = (
   input: SecretInput,
   attempt: (secret: string | Uint8Array) => boolean,
-): boolean => verifyWithRing(input, (secret) => (attempt(secret) ? true : null)) === true;
+): boolean => verifyBoolRing(normalizeSecrets(input), attempt);
+
+/** Boolean twin of {@link verifyRing} — pre-normalized ring, no per-call copy. */
+export const verifyBoolRing = (
+  ring: readonly (string | Uint8Array)[],
+  attempt: (secret: string | Uint8Array) => boolean,
+): boolean => {
+  for (const secret of ring) {
+    if (attempt(secret)) return true;
+  }
+  return false;
+};

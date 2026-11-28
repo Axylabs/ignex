@@ -96,12 +96,46 @@ const populatedKnowledge: AppKnowledge = {
 };
 
 describe("formatKnowledgeMarkdown", () => {
-  it.each([
-    ["empty", emptyKnowledge],
-    ["populated", populatedKnowledge],
-  ] as const)("preserves the %s snapshot's Markdown without mutating its input", (_, knowledge) => {
-    const before = structuredClone(knowledge);
-    expect(formatKnowledgeMarkdown(knowledge)).toMatchSnapshot();
-    expect(knowledge).toEqual(before);
+  it("renders the section skeleton with the summary counts", () => {
+    const md = formatKnowledgeMarkdown(populatedKnowledge);
+    expect(md).toContain("# Example — how this app works");
+    expect(md).toContain("2 routes, 1 plugin(s), 2 lifecycle stage(s)");
+    for (const section of [
+      "## Where things live",
+      "## Request anatomy",
+      "## Plugins",
+      "## Lifecycle stages",
+      "## Routes",
+      "## Database activity",
+      "## Span kinds you can trace",
+      "## Published SDK",
+      "## Documentation",
+      "## Notes",
+    ]) {
+      expect(md).toContain(section);
+    }
+  });
+
+  it("renders areas, routes, db actions and docs with their details", () => {
+    const md = formatKnowledgeMarkdown(populatedKnowledge);
+    expect(md).toContain("`src/routes/` — Routes");
+    expect(md).toContain("- `health.get.ts`");
+    // Routes render as a Markdown table with usage columns.
+    expect(md).toContain("| GET | `/health` | src/routes/health.get.ts | query, headers |");
+    expect(md).toContain("| POST | `/refresh` | Refresh state | — |");
+    expect(md).toContain("SELECT * FROM users WHERE id = ?");
+    expect(md).toContain("`docs/start.md`");
+    expect(md).toContain("Example deployment.");
+    // Lifecycle stages render in registration order.
+    const lifecycle = md.slice(md.indexOf("## Lifecycle stages"), md.indexOf("## Routes"));
+    expect(lifecycle.indexOf("request")).toBeLessThan(lifecycle.indexOf("afterHandle"));
+  });
+
+  it("marks an empty app honestly (no areas) and never mutates its input", () => {
+    const before = structuredClone(emptyKnowledge);
+    const md = formatKnowledgeMarkdown(emptyKnowledge);
+    expect(md).toContain("No conventional app directories found");
+    expect(md).toContain("0 routes");
+    expect(emptyKnowledge).toEqual(before);
   });
 });

@@ -100,6 +100,7 @@ export {
   createWSConnections,
   createWSHandler,
   DEFAULT_MAX_INFLIGHT_MESSAGES,
+  denyWSUpgrade,
   IgnexWS,
   mergeWSLimits,
   upgradeWS,
@@ -109,5 +110,6 @@ export {
   type WSHandlerOptions,
   type WSLimits,
   type WSLocalHook,
+  type WSOriginOptions,
   type WSUpgradeOptions,
 } from "../http/ws";

@@ -67,25 +67,67 @@ const describeError = (err: unknown): string =>
 
 /**
  * Bounded request-body read: the declared `content-length` is checked first
- * (no read when already over), then the buffered bytes are re-checked after
- * reading (a lying length never bypasses the cap). The native stack enforces
+ * (no read when already over), then the bytes are accumulated INCREMENTALLY
+ * with a running total that aborts the stream the moment the cap is crossed —
+ * buffering the whole body first (`req.arrayBuffer()`) would let a slow-drip
+ * chunked request pin up to the server cap (64 MiB) per in-flight request
+ * before the post-read check ever ran. The native stack enforces
  * `maxBodyBytes` again on the frame, so this is a defensive first bound.
+ * (Replicates core's `http/body/size.ts` reader; this package cannot import
+ * core — the layer rule runs shared ← native ← core.)
  */
 async function readBodyBounded(req: Request, maxBodyBytes: number): Promise<Uint8Array> {
   const declared = req.headers.get("content-length");
   if (declared !== null && Number(declared) > maxBodyBytes) {
     throw codedError("BODY_TOO_LARGE", "Request body is too large");
   }
-  const buf = await req.arrayBuffer();
-  if (buf.byteLength > maxBodyBytes) {
-    throw codedError("BODY_TOO_LARGE", "Request body is too large");
+  const stream = req.body;
+  if (!stream) return new Uint8Array(0);
+
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let over = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBodyBytes) {
+        over = true;
+        break;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      /* stream already closed */
+    }
+    reader.releaseLock();
   }
-  return new Uint8Array(buf);
+  if (over) throw codedError("BODY_TOO_LARGE", "Request body is too large");
+
+  if (chunks.length === 0) return new Uint8Array(0);
+  if (chunks.length === 1) return chunks[0] as Uint8Array;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    out.set(c, pos);
+    pos += c.byteLength;
+  }
+  return out;
 }
 
-/** The `+`-to-space / `%XX` decoding is done natively; keys are last-wins. */
+/**
+ * The `+`-to-space / `%XX` decoding is done natively; keys are last-wins.
+ * Null prototype — request-controlled pair names can never reach
+ * Object.prototype or shadow inherited members (the framework-wide parser
+ * contract; a plain `{}` also silently DROPPED `__proto__` keys).
+ */
 function pairsToRecord(pairs: ReadonlyArray<[string, string]>): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of pairs) out[k] = v;
   return out;
 }

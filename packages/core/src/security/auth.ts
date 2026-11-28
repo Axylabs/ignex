@@ -8,6 +8,7 @@
 import type { IgnexContext } from "../http/context";
 import { continueHook, type HookFn, haltHook } from "../lifecycle/hooks";
 import type { MaybePromise } from "../types";
+import { emitSecurityEvent } from "./audit";
 import { createJwt, type JwtServiceOptions } from "./crypto";
 
 /** Key under which the resolved user is stored on `ctx.state`. */
@@ -43,18 +44,38 @@ export const forbidden = (message = "Forbidden"): Response =>
  * Shared user-resolution flow behind `requireAuth` / `optionalAuth`: extract
  * a user, attach it to `ctx.state`, and optionally halt with a 401 when it is
  * absent.
+ *
+ * Sync-capable: when the extractor resolves synchronously (the common case —
+ * a header decode, a Map read, a sync jwtVerify), the hook returns WITHOUT a
+ * Promise, keeping the whole pre-hook chain on the hook engine's synchronous
+ * fast path (zero microtask ticks per request). A genuinely async extractor
+ * returns the awaited result exactly as before.
  */
 const authFlow =
   <T>(extract: (ctx: IgnexContext) => MaybePromise<T | null>, required: boolean): HookFn =>
-  async (ctx) => {
-    const user = await extract(ctx);
-    if (user == null) {
-      if (required) return haltHook(unauthorized());
-      return continueHook(ctx);
+  (ctx) => {
+    const resolved = extract(ctx);
+    if (resolved instanceof Promise) {
+      return resolved.then((user) => finishAuthFlow(ctx, user, required));
     }
-    setUser(ctx, user);
-    return continueHook(ctx);
+    return finishAuthFlow(ctx, resolved, required);
   };
+
+const finishAuthFlow = <T>(
+  ctx: IgnexContext,
+  user: T | null,
+  required: boolean,
+): ReturnType<HookFn> => {
+  if (user == null) {
+    if (required) {
+      emitSecurityEvent("auth_failure", ctx, "no authenticated subject");
+      return haltHook(unauthorized());
+    }
+    return continueHook(ctx);
+  }
+  setUser(ctx, user);
+  return continueHook(ctx);
+};
 
 /**
  * Halt unless a user can be extracted. On success the user is attached to
@@ -92,14 +113,30 @@ const schemeAuth =
     challenge: string | undefined,
     verify: (credentials: string, ctx: IgnexContext) => MaybePromise<T | null>,
   ): HookFn =>
-  async (ctx) => {
+  (ctx) => {
     const { scheme: actual, credentials } = parseAuthorizationHeader(ctx);
     if (actual !== scheme || !credentials) return haltHook(unauthorized(challenge));
-    const user = await verify(credentials, ctx);
-    if (user == null) return haltHook(unauthorized(challenge));
-    setUser(ctx, user);
-    return continueHook(ctx);
+    const resolved = verify(credentials, ctx);
+    // Sync-capable: a synchronous verifier (jwtAuth's HS256/EdDSA verify, an
+    // in-memory lookup) keeps the hook off the Promise path entirely.
+    if (resolved instanceof Promise) {
+      return resolved.then((user) => finishSchemeAuth(ctx, user, challenge));
+    }
+    return finishSchemeAuth(ctx, resolved, challenge);
   };
+
+const finishSchemeAuth = <T>(
+  ctx: IgnexContext,
+  user: T | null,
+  challenge: string | undefined,
+): ReturnType<HookFn> => {
+  if (user == null) {
+    emitSecurityEvent("auth_failure", ctx, `${challenge ?? "auth"} verification failed`);
+    return haltHook(unauthorized(challenge));
+  }
+  setUser(ctx, user);
+  return continueHook(ctx);
+};
 
 /** Strict base64 validation — `Buffer.from(s, "base64")` is LENIENT (it
  * decodes whatever it can and ignores invalid characters), so a malformed

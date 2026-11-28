@@ -43,16 +43,22 @@ export const resolveDebugbarTarget = (
   return { baseUrl, token: token ?? process.env.IGNEX_DEBUGBAR_TOKEN ?? null };
 };
 
-/** One fetch against the debugbar API (token appended, no-store). */
+/**
+ * One fetch against the debugbar API (no-store). The token travels in the
+ * `x-debugbar-token` HEADER — the same constant-time gate the dashboard uses —
+ * not as `?token=` in the URL, which would leak the secret into any
+ * intermediary/proxy access log (query-string tokens were designed out of the
+ * SSE stream for exactly this reason).
+ */
 export const debugbarFetch = async (
   target: DebugbarTarget,
   path: string,
   init: RequestInit = {},
 ): Promise<unknown> => {
-  const sep = path.includes("?") ? "&" : "?";
-  const url = `${target.baseUrl}/api${path}${target.token ? `${sep}token=${encodeURIComponent(target.token)}` : ""}`;
+  const url = `${target.baseUrl}/api${path}`;
   const headers: Record<string, string> = {
     accept: "application/json",
+    ...(target.token ? { "x-debugbar-token": target.token } : {}),
     ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
     ...(init.headers as Record<string, string>),
   };

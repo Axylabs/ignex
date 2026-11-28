@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { createApp, createRouter } from "@ignex/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { serveStaticApp } from "../src/http/static-app";
 
@@ -87,5 +88,55 @@ describe("serveStaticApp", () => {
     const empty = makeDist({});
     const missing = await serveStaticApp(ctxFor("anything"), { root: empty });
     expect(missing.status).toBe(404);
+  });
+});
+
+/**
+ * Encoded traversal end-to-end: the router's safeDecode turns `%2e%2e%2f`
+ * into `../` BEFORE safeJoin sees the param — so the guard must catch the
+ * DECODED form on the interpreted request path, not just literal dots.
+ */
+describe("encoded traversal through the routed static path", () => {
+  it("never escapes the root via percent-encoded dot segments", async () => {
+    const dir = makeDist({ "index.html": "<h1>home</h1>", "app.css": "body{}" });
+    writeFileSync(join(dir, "..", "static-secret.txt"), "TOPSECRET");
+    const app = createApp({
+      // A real catch-all file route maps the wildcard capture onto `path`
+      // (the fixture's [...path].get.ts is the compiled equivalent).
+      router: createRouter().get("/assets/*", (ctx) =>
+        serveStaticApp({ req: ctx.req, params: { path: ctx.params["*"] ?? "" } }, { root: dir }),
+      ),
+    });
+
+    // Positive control: a normal asset inside the root really is served —
+    // this keeps the negative cases from passing vacuously via the shell.
+    const control = await app.handler(new Request("https://app.test/assets/app.css"));
+    expect(control.status).toBe(200);
+    expect(await control.text()).toBe("body{}");
+
+    const escapes: Array<[string, string]> = [
+      ["/assets/%2e%2e%2fstatic-secret.txt", "decoded ../"],
+      ["/assets/..%2fstatic-secret.txt", "partial-encoded"],
+      ["/assets/%2e%2e/static-secret.txt", "decoded slash-kept"],
+      ["/assets/....//static-secret.txt", "dot-padding"],
+    ];
+    for (const [url, label] of escapes) {
+      const res = await app.handler(new Request(`https://app.test${url}`));
+      const body = await res.text();
+      expect(body, `${label}: leaked secret`).not.toContain("TOPSECRET");
+      // Either the SPA shell (200) or a 404 — never a file outside the root.
+      if (res.status === 200) expect(body).toContain("home");
+    }
+  });
+
+  it("keeps a malformed percent-encoding from becoming a 500 (raw fallback)", async () => {
+    const dir = makeDist({ "index.html": "<h1>home</h1>" });
+    const app = createApp({
+      router: createRouter().get("/assets/*", (ctx) =>
+        serveStaticApp({ req: ctx.req, params: { path: ctx.params["*"] ?? "" } }, { root: dir }),
+      ),
+    });
+    const res = await app.handler(new Request("https://app.test/assets/%zz"));
+    expect(res.status).toBeLessThan(500);
   });
 });

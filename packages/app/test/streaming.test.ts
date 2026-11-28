@@ -6,7 +6,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type BootedServer, bootServer, MATRIX_FIXTURE } from "./helpers/boot";
-import { createClient, jsonBody, type TestClient } from "./helpers/http";
+import { createClient, type TestClient } from "./helpers/http";
 
 let srv: BootedServer;
 let client: TestClient;
@@ -40,18 +40,8 @@ describe("streaming matrix (compiled server)", () => {
     expect(buf.byteLength).toBe(1024 * 1024);
   });
 
-  it("proxies to an upstream URL and returns its body", async () => {
-    const target = encodeURIComponent(`${srv.base}/static`);
-    const res = await client.get(`/proxy?target=${target}`);
-    expect(res.status).toBe(200);
-    expect(await jsonBody(res)).toEqual({ static: true });
-  });
-
-  it("proxies a 502 when the upstream is unreachable", async () => {
-    const target = encodeURIComponent("http://127.0.0.1:1/unreachable");
-    const res = await client.get(`/proxy?target=${target}`);
-    expect(res.status).toBe(502);
-  });
+  // Proxy pass-through / 502 / 504 / timeout journeys live in
+  // proxy-journeys.test.ts; not repeated here.
 
   it("requires a target for the proxy route (400)", async () => {
     const res = await client.get("/proxy");

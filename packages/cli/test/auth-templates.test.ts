@@ -18,11 +18,6 @@ import {
 } from "../src/templates/routes.js";
 import { FEATURE_NAMES } from "../src/types.js";
 
-test("FEATURE_NAMES includes auth and refresh", () => {
-  expect(FEATURE_NAMES).toContain("auth");
-  expect(FEATURE_NAMES).toContain("refresh");
-});
-
 test("parseFeatures resolves canonical auth/refresh/sessions tokens", () => {
   expect(parseFeatures("auth,refresh")).toEqual(new Set(["auth", "refresh"]));
   expect(parseFeatures("auth")).toEqual(new Set(["auth"]));

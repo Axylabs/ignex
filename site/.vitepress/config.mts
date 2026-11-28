@@ -95,6 +95,7 @@ export default defineConfig({
           text: "Ship it",
           items: [
             { text: "Deployment", link: "/guide/deployment" },
+            { text: "Production hardening", link: "/guide/production-hardening" },
             { text: "Performance", link: "/guide/performance" },
           ],
         },

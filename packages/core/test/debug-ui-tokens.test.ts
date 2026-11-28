@@ -61,7 +61,7 @@ const lum = (hex: string): number => {
     const v = Number.parseInt(h.slice(i, i + 2), 16) / 255;
     return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+  return 0.2126 * (ch[0] ?? 0) + 0.7152 * (ch[1] ?? 0) + 0.0722 * (ch[2] ?? 0);
 };
 
 /** WCAG contrast ratio between two #rrggbb colors. */
@@ -86,7 +86,7 @@ describe("debugbar design tokens", () => {
         ["--text-muted", "--surface-1"],
         ["--text-faint", "--surface-1"],
       ] as const) {
-        const ratio = contrast(v.get(fg)!, v.get(bg)!);
+        const ratio = contrast(v.get(fg) ?? 0, v.get(bg) ?? 0);
         expect(ratio, `${sel} ${fg} on ${bg} = ${ratio.toFixed(2)}`).toBeGreaterThanOrEqual(4.5);
       }
     }

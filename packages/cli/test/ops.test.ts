@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runOps } from "../src/commands/ops.js";
-import { findCommand } from "../src/commands/registry.js";
 import {
   caddyfileTemplate,
   ciWorkflowTemplate,
@@ -603,7 +602,6 @@ describe("ignex ops (command wiring)", () => {
   });
 
   it("exposes ops targets as shell-completion values", async () => {
-    expect(findCommand("ops")).toBeDefined();
     const { loadCommand } = await import("../src/commands/loaders.js");
     const cmd = await loadCommand("ops");
     const flags = flagsFromArgs((cmd?.args ?? {}) as never);

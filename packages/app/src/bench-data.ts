@@ -4,7 +4,15 @@
  * raw-Bun baseline and the ignex compiled server do comparable work.
  */
 
-/** Shared signing secret used by the bench servers + fixtures. */
+/**
+ * Shared signing secret used by the bench servers + fixtures.
+ *
+ * BENCH FIXTURE ONLY — deliberately constant so the compiled ignex server and
+ * the raw-Bun baseline (`bench/real-data.ts`) mint byte-identical tokens for
+ * parity measurement. Do NOT copy this pattern into real auth: use
+ * `env.SESSION_SECRET` / `devSessionSecret()` / the auth module, and let the
+ * secret-strength gate (`createJwt`) enforce it.
+ */
 export const BENCH_SECRET = "ignex-bench-secret";
 
 /** Deterministic 32-bit LCG (fixed seed) — identical across processes. */

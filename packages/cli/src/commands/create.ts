@@ -416,10 +416,12 @@ function printNextSteps(rel: string, install: boolean, pm: string, name: string)
   if (!install) {
     console.log(`  ${pm} install`);
   }
-  console.log(
-    `  bash setup.sh   # provision this machine (git/docker/caddy) + smoke-test the build`,
-  );
+  // Hello world FIRST: day one is `dev`, not machine provisioning — setup.sh
+  // (git/docker/caddy + build smoke test) belongs to deploy preparation.
   console.log(`  ${pm} run dev`);
+  console.log(
+    `  bash setup.sh   # later, before deploying: provision this machine (git/docker/caddy)`,
+  );
   console.log();
 }
 

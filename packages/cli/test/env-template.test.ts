@@ -47,7 +47,7 @@ test("appConfigTemplate consumes the env module instead of raw process.env", () 
   // strong per-machine generated value — never a known literal default.
   expect(code).toContain("session({ secret: env.SESSION_SECRET || devSessionSecret()");
   expect(code).toContain(
-    'import {\n  debugbar,\n  devSessionSecret,\n  openapi,\n  session,\n  type ServerConfig,\n} from "@ignex/core";',
+    'import {\n  debugbar,\n  devSessionSecret,\n  openapi,\n  requestId,\n  session,\n  type ServerConfig,\n} from "@ignex/core";',
   );
   // The `server` export is typed with the public ServerConfig interface.
   expect(code).toContain("export const server: ServerConfig = {");

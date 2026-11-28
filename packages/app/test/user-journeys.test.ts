@@ -163,12 +163,14 @@ describe.runIf(CAN_BOOT)("user journeys (compiled server)", () => {
       ).toBe(401);
 
       // 4. The access token opens it and carries the registered claims.
+      // Client-supplied roles are IGNORED: registration pins `["user"]` — a
+      // `roles: ["admin"]` body used to self-promote to an admin token.
       const me = await getJson<{ user?: { sub?: string; roles?: string[] } }>(base, "/auth/me", {
         headers: { authorization: `Bearer ${accessToken}` },
       });
       expect(me.status).toBe(200);
       expect(me.body.user?.sub).toBe(username);
-      expect(me.body.user?.roles).toContain("editor");
+      expect(me.body.user?.roles).toEqual(["user"]);
 
       // 5. Refreshing mints a new, working access token.
       const refreshed = await postJson<{ accessToken?: string }>(base, "/auth/refresh", {
@@ -290,10 +292,8 @@ describe.runIf(CAN_BOOT)("user journeys (compiled server)", () => {
       expect(new Uint8Array(await range.arrayBuffer())).toEqual(bytes.slice(0, 5));
     });
 
-    it("rejects an upload with no file part", async () => {
-      const res = await fetch(`${base}/upload`, { method: "POST", body: new FormData() });
-      expect(res.status).toBe(400);
-    });
+    // The no-file 400 is pinned by request-body.test.ts (request-body edges
+    // live there); this suite keeps the byte-identical round-trip journey.
   });
 
   describe("request-validation journey", () => {

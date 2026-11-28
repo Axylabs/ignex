@@ -19,7 +19,7 @@ describe("lightweight state snapshot", () => {
     const router = createRouter().get("/hello", () => new Response("hello"));
     const app = createApp({
       ...(withRouter ? { router } : { handler: () => new Response("hello") }),
-      plugins: [debugbar({ enabled: true, persist: false, serviceName: "light-state" })],
+      plugins: [debugbar({ enabled: true, token: "", persist: false, serviceName: "light-state" })],
     });
     const response = await app.handler(new Request("http://x/__debugbar/api/state"));
     expect(response.status).toBe(200);

@@ -106,46 +106,9 @@ describe("interpreted request handling (createApp.handler)", () => {
     expect(await res.json()).toEqual({ bytes: 4 });
   });
 
-  it("rejects malformed JSON with 400", async () => {
-    const app = jsonApp(async (ctx) => ctx.json({ body: await ctx.body.json() }));
-    const res = await inject(app, {
-      method: "POST",
-      url: "/x",
-      headers: { "content-type": "application/json" },
-      body: "{not-json",
-    });
-
-    expect(res.status).toBe(400);
-  });
-
-  it("rejects bodies over the size limit with 413", async () => {
-    const app = jsonApp(async (ctx) => ctx.json({ body: await ctx.body.json() }));
-    const big = JSON.stringify({ data: "x".repeat(2 * 1024 * 1024) });
-    const res = await inject(app, {
-      method: "POST",
-      url: "/x",
-      headers: { "content-type": "application/json" },
-      body: big,
-    });
-
-    expect(res.status).toBe(413);
-  });
-
-  it("halts the pipeline when a pre-handler hook returns a Response", async () => {
-    let handlerCalled = false;
-    const app = createApp({
-      lifecycle: { beforeHandle: [() => new Response("halted", { status: 418 })] },
-      handler: () => {
-        handlerCalled = true;
-        return new Response("never");
-      },
-    });
-
-    const res = await inject(app, { url: "/x" });
-    expect(res.status).toBe(418);
-    expect(await res.text()).toBe("halted");
-    expect(handlerCalled).toBe(false);
-  });
+  // Malformed-JSON 400 / oversize 413 / pre-handler halting are pinned by
+  // body.test.ts, read-body-bounded + http.test.ts and lifecycle.test.ts —
+  // not repeated here.
 
   it("preserves a 401 response returned by a hook (not clobbered to 200)", async () => {
     const app = createApp({
@@ -169,19 +132,8 @@ describe("interpreted request handling (createApp.handler)", () => {
     expect(await res.text()).toBe("wrapped:200");
   });
 
-  it("applies ctx.set status/headers/cookie to the final response", async () => {
-    const app = jsonApp((ctx) => {
-      ctx.set.status = 201;
-      ctx.set.headers = { "x-custom": "yes" };
-      ctx.set.cookie = { sid: { value: "abc" } };
-      return ctx.json({ ok: true });
-    });
-
-    const res = await inject(app, { url: "/x" });
-    expect(res.status).toBe(201);
-    expect(res.headers.get("x-custom")).toBe("yes");
-    expect(res.headers.get("set-cookie")).toContain("sid=abc");
-  });
+  // ctx.set application (status/headers/cookie) and afterResponse throw-safety
+  // are pinned by lifecycle.test.ts; redirect by redirect-port.test.ts.
 
   it("honours ctx.redirect with a Location header", async () => {
     const app = jsonApp((ctx) => ctx.redirect("/elsewhere", 302));
@@ -189,23 +141,6 @@ describe("interpreted request handling (createApp.handler)", () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/elsewhere");
-  });
-
-  it("swallows a throwing afterResponse hook (200 preserved)", async () => {
-    const app = createApp({
-      lifecycle: {
-        afterResponse: [
-          () => {
-            throw new Error("observe fail");
-          },
-        ],
-      },
-      handler: () => new Response("fine", { status: 200 }),
-    });
-
-    const res = await inject(app, { url: "/x" });
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("fine");
   });
 
   it("runs the trace stage after afterResponse with the final response", async () => {
@@ -250,49 +185,8 @@ describe("interpreted request handling (createApp.handler)", () => {
     expect(await res.text()).toBe("fine");
   });
 
-  it("returns 500 with a generic envelope for a thrown error", async () => {
-    const app = jsonApp(() => {
-      throw new Error("boom");
-    });
-    const res = await inject(app, { url: "/x" });
-
-    expect(res.status).toBe(500);
-    const body = (await res.json()) as { code?: string; error?: string };
-    expect(body.code).toBe("INTERNAL_ERROR");
-    expect(body.error).not.toContain("boom");
-  });
-
-  it("exposes the real error message when exposeErrors is set", async () => {
-    const app = createApp({
-      exposeErrors: true,
-      handler: () => {
-        throw new Error("boom");
-      },
-    });
-    const res = await inject(app, { url: "/x" });
-
-    expect(res.status).toBe(500);
-    expect((await res.json()) as { error?: string }).toEqual({
-      error: "boom",
-      status: 500,
-      code: "INTERNAL_ERROR",
-    });
-  });
-
-  it("lets an error-stage hook handle the failure", async () => {
-    const app = createApp({
-      lifecycle: {
-        error: [(_ctx, err) => new Response(`caught:${(err as Error).message}`, { status: 500 })],
-      },
-      handler: () => {
-        throw new Error("boom");
-      },
-    });
-
-    const res = await inject(app, { url: "/x" });
-    expect(res.status).toBe(500);
-    expect(await res.text()).toBe("caught:boom");
-  });
+  // The 500 envelope (masking + exposeErrors + error-stage replacement) is
+  // pinned by error-port.test.ts; not repeated here.
 
   it("reads cookies sent by the client", async () => {
     const app = jsonApp((ctx) =>

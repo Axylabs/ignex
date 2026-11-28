@@ -208,6 +208,7 @@ describe("log detail (getById + /api/logs/:id)", () => {
       plugins: [
         debugbar({
           enabled: true,
+          token: "",
           path: "/__debugbar",
           persist: false,
         }),

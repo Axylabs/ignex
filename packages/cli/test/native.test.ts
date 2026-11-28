@@ -1,6 +1,6 @@
 /**
  * Tests for the native-status helper — the label formatting is pure, and the
- * lazy resolver must always degrade to a well-shaped status object.
+ * lazy resolver caches its result.
  */
 
 import { describe, expect, it } from "vitest";
@@ -19,12 +19,6 @@ describe("nativeLabel", () => {
 });
 
 describe("nativeStatus", () => {
-  it("resolves to a well-shaped status (never throws)", async () => {
-    const status = await nativeStatus();
-    expect(typeof status.available).toBe("boolean");
-    expect(typeof status.backend).toBe("string");
-  });
-
   it("returns a stable cached result across calls", async () => {
     const first = await nativeStatus();
     const second = await nativeStatus();

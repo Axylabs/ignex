@@ -187,20 +187,5 @@ describe("DataLoader — batching", () => {
     expect(batch.mock.calls[0]).toEqual([keys]);
   });
 
-  it("never merges batches across independent loaders (per-request isolation)", async () => {
-    const batchA = vi.fn(async (keys: string[]) => keys.map((key) => `A:${key}`));
-    const batchB = vi.fn(async (keys: string[]) => keys.map((key) => `B:${key}`));
-    const a = createDataLoader(batchA);
-    const b = createDataLoader(batchB);
-    const [va, vb] = await Promise.all([a.load("x"), b.load("y")]);
-    expect(va).toBe("A:x");
-    expect(vb).toBe("B:y");
-    expect(batchA).toHaveBeenCalledTimes(1);
-    expect(batchA.mock.calls[0]).toEqual([["x"]]);
-    expect(batchB).toHaveBeenCalledTimes(1);
-    expect(batchB.mock.calls[0]).toEqual([["y"]]);
-    // Two DIFFERENT keys in one batch would be cross-request bleed.
-    expect(batchA.mock.calls[0]?.[0]).not.toContain("y");
-    expect(batchB.mock.calls[0]?.[0]).not.toContain("x");
-  });
+  // Cross-loader isolation is pinned by dataloader.test.ts; not repeated here.
 });

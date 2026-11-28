@@ -26,6 +26,8 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { BodyParseError } from "../http/body/errors";
+import { readBodyBounded } from "../http/body/size";
 import type { IgnexContext } from "../http/context";
 import { sendFile } from "../http/files";
 import { NotFoundError } from "../platform/errors";
@@ -156,7 +158,34 @@ export const saveUpload = async (
     return { ok: false, status: 413, error: "Uploaded body exceeds the configured limit" };
   }
 
-  const form = await ctx.body.formData();
+  // Chunked uploads (no content-length) are bounded at the ROUTE's maxBytes
+  // here, not at the lazy body's global maxFormBytes default (2 MiB) — a
+  // legitimate 10 MiB streaming upload would otherwise die with a 413 framed
+  // as "Invalid form/multipart body". Mirrors the chunked-multipart path the
+  // lazy body itself uses; known-length bodies keep the direct parser (they
+  // were pre-checked above).
+  let form: FormData;
+  if (Number.isNaN(declaredLength) && ctx.req) {
+    let bytes: Uint8Array;
+    try {
+      bytes = await readBodyBounded(ctx.req, maxBytes);
+    } catch (err) {
+      // Bounded-read overflow → the same 413 shape the declared-length
+      // pre-check returns (saveUpload never throws for rejectable inputs).
+      if (err instanceof BodyParseError && err.status === 413) {
+        return { ok: false, status: 413, error: "Uploaded body exceeds the configured limit" };
+      }
+      throw err;
+    }
+    const boundedReq = new Request(ctx.req.url, {
+      method: ctx.req.method,
+      headers: { "content-type": ctx.req.headers.get("content-type") ?? "" },
+      body: new Blob([bytes as Uint8Array<ArrayBuffer>]),
+    });
+    form = await boundedReq.formData();
+  } else {
+    form = await ctx.body.formData();
+  }
   const file = form.get(field);
 
   if (!(file instanceof File)) {

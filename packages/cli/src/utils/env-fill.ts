@@ -160,10 +160,21 @@ export async function listSecretVars(root: string): Promise<string[]> {
   if (!(await exists(envPath))) return [];
   try {
     const url = `${pathToFileURL(envPath).href}?t=${Date.now()}`;
-    const mod = (await import(url)) as {
+    // Executing the module runs its `defineEnv(...)` — keep its console
+    // warnings quiet; the calling command reports env state itself.
+    process.env.IGNEX_ENV_QUIET = "1";
+    let mod: {
       envSchema?: { properties?: Record<string, unknown> };
       schema?: { properties?: Record<string, unknown> };
     };
+    try {
+      mod = (await import(url)) as {
+        envSchema?: { properties?: Record<string, unknown> };
+        schema?: { properties?: Record<string, unknown> };
+      };
+    } finally {
+      delete process.env.IGNEX_ENV_QUIET;
+    }
     const schema = mod.envSchema ?? mod.schema;
     const props = schema?.properties;
     if (!props || typeof props !== "object") return [];
@@ -227,7 +238,11 @@ export async function fillEnvSecrets(
   );
 
   if (result.filled.length > 0) {
-    await writeFileEnsuringDir(path, `${result.lines.join("\n")}\n`);
+    // 0600 unconditionally after the fill: a pre-existing 0644 file would
+    // otherwise KEEP its world-readable mode through the write (mode is only
+    // applied at creation) — and this file now holds live secrets. Matches
+    // core's `writeEnvKeys` behavior and the go-live checklist.
+    await writeFileEnsuringDir(path, `${result.lines.join("\n")}\n`, 0o600);
   }
   return { filled: result.filled, kept: result.kept };
 }

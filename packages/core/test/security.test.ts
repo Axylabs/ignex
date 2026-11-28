@@ -4,6 +4,7 @@
  * formats are identical either way.
  */
 
+import { createHmac } from "node:crypto";
 import {
   bearerAuth,
   createContext,
@@ -21,6 +22,7 @@ import {
   getUser,
   hmacSha256,
   hmacSha256Verify,
+  isNativeAvailable,
   jwtAuth,
   jwtVerify,
   optionalAuth,
@@ -165,6 +167,24 @@ describe("crypto", () => {
     expect(hmacSha256Verify("k", "other", sig)).toBe(false);
   });
 
+  it("argon2id hashing fails loud without the addon; scrypt PHCs still verify (dispatch by prefix)", async () => {
+    // The vitest environment excludes castrum: an explicit argon2id request
+    // must fail LOUD (never silently downgrade — a silent scrypt swap would
+    // be a security-parameter change nobody chose).
+    const argon2Hasher = createPasswordHasher({ algorithm: "argon2id" });
+    if (!isNativeAvailable()) {
+      await expect(argon2Hasher.hash("pw")).rejects.toThrow(/castrum native addon/);
+    }
+
+    // Cross-algorithm verify: a SCRYPT-hashed credential verifies through the
+    // same hasher regardless of its hash-time algorithm choice — dispatch is
+    // by the stored PHC prefix.
+    const scryptHasher = createPasswordHasher();
+    const phc = await scryptHasher.hash("correct-horse");
+    expect(scryptHasher.verify("correct-horse", phc)).toBe(true);
+    expect(scryptHasher.verify("wrong", phc)).toBe(false);
+  });
+
   it("password hasher round-trips (scrypt fallback path)", async () => {
     const hasher = createPasswordHasher();
     const phc = await hasher.hash("hunter2");
@@ -307,5 +327,92 @@ describe("csrf guard", () => {
     okCtx.cookie["csrf-token"]?.update({ value: token ?? "" });
     const okResult = await guard(okCtx);
     expect(okResult.ok).toBe(true);
+  });
+});
+
+/**
+ * Forged-header JWT attacks (the alg confusion family). Every crafted token
+ * below carries a VALID signature for SOME key/algorithm — the only thing
+ * standing between it and acceptance is the `alg` allowlist / key-type
+ * binding. A regression here mints attackers valid sessions, so these stay
+ * crafted-by-hand rather than delegating to a fixture library.
+ */
+describe("jwt forged-header attacks", () => {
+  const b64url = (value: object): string =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+
+  /** Craft a compact token with an attacker-chosen header + HMAC signature. */
+  const craftHmac = (header: object, payload: object, secret: string): string => {
+    const signing = `${b64url(header)}.${b64url(payload)}`;
+    const sig = createHmac("sha256", secret).update(signing).digest("base64url");
+    return `${signing}.${sig}`;
+  };
+
+  const expPayload = (): Record<string, unknown> => ({
+    sub: "victim",
+    role: "admin",
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  });
+
+  it("rejects alg:none even with a correct-HMAC signature over the payload", () => {
+    const jwt = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    // The classic bypass: header says "none", the HMAC is genuinely valid for
+    // the server's secret. The alg allowlist must reject before any key work.
+    const token = craftHmac({ alg: "none", typ: "JWT" }, expPayload(), "s3cret");
+    expect(jwt.verify(token)).toBeNull();
+    expect(jwtVerify(token, "s3cret")).toBeNull();
+  });
+
+  it("rejects an omitted alg", () => {
+    const jwt = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const token = craftHmac({ typ: "JWT" }, expPayload(), "s3cret");
+    expect(jwt.verify(token)).toBeNull();
+  });
+
+  it("rejects a non-string alg", () => {
+    const jwt = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const token = craftHmac({ alg: ["HS256"], typ: "JWT" }, expPayload(), "s3cret");
+    expect(jwt.verify(token)).toBeNull();
+  });
+
+  it("rejects an HS256-signed token whose payload was signed for a DIFFERENT header", () => {
+    // Header-swap: attacker re-signs "none" as HS256 but keeps the victim's
+    // header/payload pairing — covered by the allowlist; this pins the
+    // signature check binds the EXACT bytes of both segments.
+    const jwt = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const legit = jwt.sign({ sub: "victim" });
+    const [, payload] = legit.split(".");
+    const forged = craftHmac(
+      { alg: "HS256", typ: "JWT" },
+      JSON.parse(Buffer.from(payload, "base64url").toString()),
+      "attacker-known-secret",
+    );
+    expect(jwt.verify(forged)).toBeNull();
+  });
+
+  it("refuses an EdDSA-signed token on an HS256 verifier (cross-family confusion)", () => {
+    const pair = generateEd25519Keypair();
+    const ed = createEd25519Jwt({ privateKey: pair.privateKey, publicKey: pair.publicKey });
+    const hs = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const token = ed.sign({ sub: "victim", exp: Math.floor(Date.now() / 1000) + 3600 });
+    expect(hs.verify(token)).toBeNull();
+  });
+
+  it("refuses an HS256 token on an EdDSA verifier (cross-family confusion)", () => {
+    const pair = generateEd25519Keypair();
+    const ed = createEd25519Jwt({ privateKey: pair.privateKey, publicKey: pair.publicKey });
+    const hs = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const token = hs.sign({ sub: "victim" });
+    expect(ed.verify(token)).toBeNull();
+  });
+
+  it("rejects structurally broken tokens (missing segments, garbage header)", () => {
+    const jwt = createJwt({ secret: "s3cret", ttlSeconds: 3600 });
+    const legit = jwt.sign({ sub: "1" });
+    const noSig = legit.split(".").slice(0, 2).join(".");
+    expect(jwt.verify(noSig)).toBeNull();
+    expect(jwt.verify("not-a-jwt")).toBeNull();
+    expect(jwt.verify(`@@@.${b64url(expPayload())}.zzzz`)).toBeNull();
   });
 });

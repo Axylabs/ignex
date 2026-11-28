@@ -34,8 +34,29 @@ export function shouldIgnore(filename: string, outDir: string, root: string): bo
     absFile.includes("/dist/") ||
     absFile.endsWith(".log") ||
     absFile.endsWith(".ignex-cache.json") ||
+    // SQLite write-ahead sidecars: the auth/jobs stores (data/auth.db etc.)
+    // touch `-wal`/`-shm` continuously while the server runs — each write used
+    // to trigger a rebuild+restart, which wrote again: a permanent restart
+    // loop. The main `.db` file only moves on checkpoints (rare) and a
+    // checkpoint never changes the build output, so the cached-build rule in
+    // dev.ts keeps even that harmless.
+    absFile.endsWith("-wal") ||
+    absFile.endsWith("-shm") ||
+    absFile.endsWith("-journal") ||
     LOCKFILES.has(basename)
   );
+}
+
+/**
+ * True for env files: `.env`, `.env.local`, `.env.docker`, … Their contents
+ * never affect the build output, but the child process reads them at boot —
+ * so a change warrants a RESTART of the running server (no rebuild). The dev
+ * watcher uses this to skip the compiler and respawn directly.
+ */
+export function isEnvFile(filename: string, root: string): boolean {
+  const absFile = (isAbsolute(filename) ? filename : resolve(root, filename)).replaceAll("\\", "/");
+  const basename = absFile.split("/").pop() ?? "";
+  return basename === ".env" || basename.startsWith(".env.");
 }
 
 /** True when `value` is a valid TCP port number (1–65535). */

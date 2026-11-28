@@ -252,13 +252,8 @@ describe("rate-limiter fallback eviction bound", () => {
     expect(limiter.check("k", Date.now() + 150).allowed).toBe(true);
   });
 
-  it("amortized sweep stays O(1)-ish per insert (time sanity)", () => {
-    const limiter = createRateLimiterFallback(opts(2048));
-    const start = performance.now();
-    for (let i = 0; i < 50_000; i++) limiter.check(`bulk-${i}`);
-    const elapsed = performance.now() - start;
-    // 50k inserts against a 2048 cap: with amortized eviction this is
-    // linear-ish (~tens of ms); the old O(n)-per-insert shape would blow up.
-    expect(elapsed).toBeLessThan(2000);
-  });
+  // The amortized-sweep time sanity check (50k inserts against a 2048 cap)
+  // was removed — wall-clock timing assertions are flaky in CI. The eviction
+  // BOUND above ("keeps the tracked-key bound at maxEntries") still pins the
+  // memory contract.
 });

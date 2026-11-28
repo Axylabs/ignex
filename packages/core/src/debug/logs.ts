@@ -11,6 +11,38 @@
 import { currentTrace } from "./tracer";
 import type { LogLevel, LogQuery, LogRecord, LogStats, SpanAttrs } from "./types";
 
+/** Stored-message cap — console capture clips tighter (2000); this is the floor. */
+const MAX_LOG_MESSAGE_CHARS = 4000;
+
+/**
+ * Make a stored log message one safe line: newlines become a visible `\\n`
+ * escape, remaining control characters (ANSI escapes, NUL, …) are stripped,
+ * and the result is capped. Tab is kept. Dev-only path (the observatory).
+ * The strip is a charCode scan — a control-char class in a regex trips the
+ * lint, and the pre-scan short-circuits clean text without a second pass.
+ */
+const isStrippableControl = (code: number): boolean => (code < 32 && code !== 9) || code === 127;
+
+const sanitizeLogMessage = (message: string): string => {
+  let out = /[\r\n]/.test(message) ? message.replace(/\r\n?/g, "\\n") : message;
+  let needsStrip = false;
+  for (let i = 0; i < out.length; i++) {
+    if (isStrippableControl(out.charCodeAt(i))) {
+      needsStrip = true;
+      break;
+    }
+  }
+  if (needsStrip) {
+    let buf = "";
+    for (let i = 0; i < out.length; i++) {
+      if (!isStrippableControl(out.charCodeAt(i))) buf += out[i];
+    }
+    out = buf;
+  }
+  if (out.length > MAX_LOG_MESSAGE_CHARS) out = `${out.slice(0, MAX_LOG_MESSAGE_CHARS)}…`;
+  return out;
+};
+
 /** Ordered severities — index doubles as the rank for min-level filtering. */
 export const LEVEL_RANK: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
@@ -64,7 +96,14 @@ export class LogStore {
       id: this.nextId++,
       ts: Date.now(),
       level: input.level,
-      message: input.message,
+      // Log-injection guard at the single chokepoint every source shares
+      // (app debugLog + console capture + framework logs): newlines collapse
+      // to a visible `\\n` escape (one record = one line — a hostile message
+      // cannot forge entries in exported/pasted logs or MCP output), other
+      // control chars are stripped, and the length is capped. The terminal
+      // console pass-through is untouched — this only sanitizes what the
+      // observatory stores and serves.
+      message: sanitizeLogMessage(input.message),
       attrs: (input.attrs ?? null) as LogRecord["attrs"],
       traceId: input.traceId ?? null,
       requestId: input.requestId ?? null,
