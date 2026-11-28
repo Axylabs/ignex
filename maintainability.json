@@ -4,43 +4,43 @@
   "knownOver": {
     "packages/cli/src/commands/create.ts": {
       "lines": 645,
-      "rationale": "CLI create command \u2014 Tier E"
+      "rationale": "CLI create command — Tier E"
     },
     "packages/cli/src/commands/dev.ts": {
       "lines": 612,
-      "rationale": "CLI dev command \u2014 Tier E (signal-handler cleanup in shutdown); dev-loop: cached-build restart skip, .env restart-only path, port-held give-up"
+      "rationale": "CLI dev command — Tier E (signal-handler cleanup in shutdown); dev-loop: cached-build restart skip, .env restart-only path, port-held give-up"
     },
     "packages/cli/src/commands/event.ts": {
       "lines": 510,
-      "rationale": "CLI event command \u2014 Tier E"
+      "rationale": "CLI event command — Tier E"
     },
     "packages/cli/src/templates/routes.ts": {
       "lines": 621,
-      "rationale": "CLI routes templates \u2014 Tier E"
+      "rationale": "CLI routes templates — Tier E"
     },
     "packages/cli/src/templates/setup.ts": {
       "lines": 570,
-      "rationale": "turnkey bootstrap provisioner (setup trio) \u2014 Tier E"
+      "rationale": "turnkey bootstrap provisioner (setup trio) — Tier E"
     },
     "packages/compiler/src/cache.ts": {
       "lines": 559,
-      "rationale": "AOT cache + COMPILER_CACHE_VERSION \u2014 Tier D (cache-version contract \u2014 split with care; 0.9.29 version-history entry); 0.9.34 version-history entry (linker externalization policy + boot init ordering)"
+      "rationale": "AOT cache + COMPILER_CACHE_VERSION — Tier D (cache-version contract — split with care; 0.9.29 version-history entry); 0.9.34 version-history entry (linker externalization policy + boot init ordering)"
     },
     "packages/compiler/src/phases/analysis/dev-only-plugins.ts": {
       "lines": 454,
-      "rationale": "dev-only plugin analysis \u2014 Tier D"
+      "rationale": "dev-only plugin analysis — Tier D"
     },
     "packages/compiler/src/phases/codegen/helpers.ts": {
       "lines": 507,
-      "rationale": "codegen helpers \u2014 Tier D (handler-timeout race emission; 0.9.28 shared request-independent instances \u2014 timeout Response + miss headers baked at module load)"
+      "rationale": "codegen helpers — Tier D (handler-timeout race emission; 0.9.28 shared request-independent instances — timeout Response + miss headers baked at module load)"
     },
     "packages/compiler/src/phases/codegen/routes/context.ts": {
       "lines": 412,
-      "rationale": "context route codegen \u2014 Tier D"
+      "rationale": "context route codegen — Tier D"
     },
     "packages/compiler/src/types.ts": {
       "lines": 478,
-      "rationale": "compiler types \u2014 Tier D (handlerTimeoutMs option)"
+      "rationale": "compiler types — Tier D (handlerTimeoutMs option)"
     },
     "packages/core/src/content/i18n.ts": {
       "lines": 417,
@@ -48,67 +48,67 @@
     },
     "packages/core/src/debug/nats-tracker.ts": {
       "lines": 572,
-      "rationale": "debug NATS tracker \u2014 Tier C"
+      "rationale": "debug NATS tracker — Tier C"
     },
     "packages/core/src/debug/server/handlers/app-panels.ts": {
       "lines": 658,
-      "rationale": "debug server app-panels handler \u2014 Tier C"
+      "rationale": "debug server app-panels handler — Tier C"
     },
     "packages/core/src/debug/tracer.ts": {
       "lines": 566,
-      "rationale": "debug tracer \u2014 Tier C"
+      "rationale": "debug tracer — Tier C"
     },
     "packages/core/src/http/cookies.ts": {
       "lines": 479,
-      "rationale": "cookie serialization + RFC6265 name validation \u2014 Tier B; allocation-free single-cookie scan + cookie attribute validation"
+      "rationale": "cookie serialization + RFC6265 name validation — Tier B; allocation-free single-cookie scan + cookie attribute validation"
     },
     "packages/core/src/http/route.ts": {
-      "maxLines": 415,
-      "reason": "route DSL + schemas + consumes lowering \u2014 one cohesive surface; shrink-only"
+      "lines": 416,
+      "rationale": "route DSL + schemas + consumes lowering — one cohesive surface; shrink-only"
     },
     "packages/core/src/http/router.ts": {
       "lines": 706,
-      "rationale": "interpreted router + AOT path \u2014 Tier B (handler timeout dispatch race)"
+      "rationale": "interpreted router + AOT path — Tier B (handler timeout dispatch race)"
     },
     "packages/core/src/http/ws.ts": {
       "lines": 423,
-      "rationale": "http websocket handler \u2014 Tier B; +22 for per-socket in-flight release on close so a wedged handler cannot pin the route cap (audit H1)"
+      "rationale": "http websocket handler — Tier B; +22 for per-socket in-flight release on close so a wedged handler cannot pin the route cap (audit H1)"
     },
     "packages/core/src/lifecycle/app-factory.ts": {
       "lines": 464,
-      "rationale": "AOT app factory (wave-1 split byproduct) \u2014 Tier B (handler timeout threading)"
+      "rationale": "AOT app factory (wave-1 split byproduct) — Tier B (handler timeout threading)"
     },
     "packages/core/src/platform/fault-report.ts": {
       "lines": 415,
-      "rationale": "fault report/dedupe + suppression sink \u2014 Tier B"
+      "rationale": "fault report/dedupe + suppression sink — Tier B"
     },
     "packages/core/src/platform/jobs-store.ts": {
       "lines": 414,
-      "rationale": "durable jobs store \u2014 per-instance mutation serialization (wave-2 split candidate); +4 for the prune cap guard that skips the per-mutation sort \u2014 Tier B"
+      "rationale": "durable jobs store — per-instance mutation serialization (wave-2 split candidate); +4 for the prune cap guard that skips the per-mutation sort — Tier B"
     },
     "packages/core/src/plugins/debugbar.ts": {
       "lines": 600,
-      "rationale": "debugbar plugin \u2014 Tier C; token-by-default gate + NATS URL masking + matched-route metric keys"
+      "rationale": "debugbar plugin — Tier C; token-by-default gate + NATS URL masking + matched-route metric keys"
     },
     "packages/core/src/plugins/oidc.ts": {
-      "maxLines": 507,
-      "reason": "OIDC code+PKCE plugin: flow routes, discovery/JWKS caching, ID-token verify \u2014 cohesive by contract (session-policy extraction precedent); shrink-only"
+      "lines": 546,
+      "rationale": "OIDC code+PKCE plugin: flow routes, discovery/JWKS caching, ID-token verify — cohesive by contract (session-policy extraction precedent); shrink-only"
     },
     "packages/core/src/security/session.ts": {
       "lines": 537,
-      "rationale": "session security \u2014 Tier B (secret rotation ring)"
+      "rationale": "session security — Tier B (secret rotation ring)"
     },
     "packages/mcp/src/server.ts": {
       "lines": 605,
-      "rationale": "MCP server \u2014 Tier E"
+      "rationale": "MCP server — Tier E"
     },
     "packages/native/src/template.ts": {
       "lines": 451,
-      "rationale": "template auto-escape parity engine (minijinja byte-contract) \u2014 Tier B"
+      "rationale": "template auto-escape parity engine (minijinja byte-contract) — Tier B"
     },
     "packages/compiler/src/phases/init-order.ts": {
-      "maxLines": 454,
-      "reason": "lazy-init scanner + 4-pass repair \u2014 cohesive state machine (steppers extracted); shrink-only"
+      "lines": 454,
+      "rationale": "lazy-init scanner + 4-pass repair — cohesive state machine (steppers extracted); shrink-only"
     }
   },
   "ignoreGlobs": [

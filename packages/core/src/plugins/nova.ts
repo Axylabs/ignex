@@ -237,18 +237,6 @@ export const novaMissingError = (): Error =>
       "novaPlugin() entry from your app config.",
   );
 
-/**
- * Bridge an ignex auth hook (e.g. `jwtAuth({ secret })`) to nova's
- * `authenticate`: the hook's resolved claims (or rejection) become the client
- * identity nova records. The claims' `sub`/`userId`/`groups`/`id` fields
- * (when present) seed the client record the events layer uses.
- *
- * The hook receives a minimal ignex context: the raw `Request` views
- * (headers/url/method/path/request id), a REAL Map-backed `state` so
- * `setUser`/`ctx.setState` work exactly as they do on the request path, and
- * the standard hook contract — both `HookResult` shapes (`{ok, response}` /
- * `{ok, ctx}`) and a bare halting `Response` are treated as rejection.
- */
 /** Map the authenticated user to a nova client record (`false` → reject). */
 const userToNovaRecord = (user: unknown): NovaAuthResult => {
   if (user === undefined || user === null) return false;
@@ -271,6 +259,18 @@ const userToNovaRecord = (user: unknown): NovaAuthResult => {
   };
 };
 
+/**
+ * Bridge an ignex auth hook (e.g. `jwtAuth({ secret })`) to nova's
+ * `authenticate`: the hook's resolved claims (or rejection) become the client
+ * identity nova records. The claims' `sub`/`userId`/`groups`/`id` fields
+ * (when present) seed the client record the events layer uses.
+ *
+ * The hook receives a minimal ignex context: the raw `Request` views
+ * (headers/url/method/path/request id), a REAL Map-backed `state` so
+ * `setUser`/`ctx.setState` work exactly as they do on the request path, and
+ * the standard hook contract — both `HookResult` shapes (`{ok, response}` /
+ * `{ok, ctx}`) and a bare halting `Response` are treated as rejection.
+ */
 export const novaAuthFromHook =
   (hook: HookFn) =>
   async (req: Request): Promise<NovaAuthResult> => {

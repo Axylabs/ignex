@@ -150,7 +150,11 @@ export declare function jwtSignBytes(
   ttlSeconds: number | null,
   nowSeconds: number,
 ): Uint8Array;
-export declare function jwtVerify(token: Uint8Array, secret: Uint8Array, nowSeconds: number): any;
+export declare function jwtVerify(
+  token: Uint8Array,
+  secret: Uint8Array,
+  nowSeconds: number,
+): unknown;
 
 /** An Ed25519 keypair serialized for `.env` storage (base64url DER strings). */
 export interface Ed25519Keypair {
@@ -185,7 +189,7 @@ export declare function jwtVerifyEddsa(
   token: Uint8Array,
   publicKey: Uint8Array,
   nowSeconds: number,
-): any;
+): unknown;
 export declare function randomToken(byteLen: number): Uint8Array;
 export declare function passwordHash(
   password: Uint8Array,

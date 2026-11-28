@@ -10,11 +10,13 @@ import type { CommandDef } from "citty";
 
 /**
  * A lazily-loaded command module. Every command file exports its
- * `defineCommand` definition as `default`; citty's bare `CommandDef` (its
- * type parameter defaults to a loose arg dict) accepts typed definitions
- * whose `args`/`run` close over a specific `ArgsDef`.
+ * `defineCommand` definition as `default`. The `any` type argument is
+ * load-bearing: citty's `setup` hooks are contravariant in their concrete
+ * `ArgsDef`, so `CommandDef<SpecificArgs>` is NOT assignable to
+ * `CommandDef` (the generic default) — the bivariant `any` is what makes
+ * heterogeneous command modules assignable to one loader type.
  */
-type LoadableCommand = { default: CommandDef };
+type LoadableCommand = { default: CommandDef<any> };
 
 /** Command name → lazy loader. Keys must match registry rows 1:1. */
 export const loaders: Record<string, () => Promise<LoadableCommand>> = {
@@ -51,7 +53,7 @@ export const loaders: Record<string, () => Promise<LoadableCommand>> = {
  *
  * @returns The citty command definition, or `undefined` for unknown names.
  */
-export async function loadCommand(nameOrAlias: string): Promise<CommandDef | undefined> {
+export async function loadCommand(nameOrAlias: string): Promise<CommandDef<any> | undefined> {
   const { findCommand } = await import("./registry.js");
   const row = findCommand(nameOrAlias);
   if (!row) return undefined;

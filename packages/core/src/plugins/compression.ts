@@ -166,9 +166,13 @@ async function compressResponse(
   // Unknown-size stream: incremental compression, bounded memory. The Rust
   // gzip op needs the full input, so streams use CompressionStream only.
   if (!contentLength) {
-    const CS = (globalThis as any).CompressionStream;
-    if (typeof CS === "undefined" || !response.body) return response;
-    return serveCompressed(response.body.pipeThrough(new CS(encoding)), response, headers);
+    const CS = compressionStreamCtor();
+    if (CS === undefined || !response.body) return response;
+    return serveCompressed(
+      response.body.pipeThrough(new CS(encoding as CompressionFormat | "br")),
+      response,
+      headers,
+    );
   }
 
   // Buffer the body ONCE so the REAL size is known and tiny responses are
