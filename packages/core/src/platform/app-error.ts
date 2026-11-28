@@ -139,7 +139,7 @@ export const statusOf = (error: AppError): number => {
  * what makes a failure traceable.
  */
 export class ApplicationError extends AppError {
-  static readonly origin: FaultOrigin = "app";
+  static override readonly origin: FaultOrigin = "app";
 
   constructor(message = "Application error", options: Omit<AppErrorOptions, "message"> = {}) {
     super({ ...options, message });

@@ -177,7 +177,7 @@ export const isHttpError = (value: unknown): value is HTTPError => value instanc
  * for the whole client-error family.
  */
 export class RequestError extends HTTPError {
-  static readonly origin: FaultOrigin = "request";
+  static override readonly origin: FaultOrigin = "request";
 
   constructor(
     status = 400,
@@ -216,7 +216,7 @@ export class NotFoundError extends RequestError {
 
 /** 401 Unauthorized — authentication is missing or failed (origin `auth`). */
 export class UnauthorizedError extends RequestError {
-  static readonly origin: FaultOrigin = "auth";
+  static override readonly origin: FaultOrigin = "auth";
 
   constructor(message = "Unauthorized") {
     super(401, message, "UNAUTHORIZED");
@@ -226,7 +226,7 @@ export class UnauthorizedError extends RequestError {
 
 /** 403 Forbidden — authenticated but not allowed (origin `auth`). */
 export class ForbiddenError extends RequestError {
-  static readonly origin: FaultOrigin = "auth";
+  static override readonly origin: FaultOrigin = "auth";
 
   constructor(message = "Forbidden") {
     super(403, message, "FORBIDDEN");
@@ -256,7 +256,7 @@ export class BadRequestError extends RequestError {
  * `allow` optionally lists the permitted methods for the `Allow` header.
  */
 export class MethodNotAllowedError extends RequestError {
-  static readonly kind: FaultKind = "invalid";
+  static override readonly kind: FaultKind = "invalid";
 
   constructor(
     message = "Method Not Allowed",
@@ -280,7 +280,7 @@ export class MethodNotAllowedError extends RequestError {
  * `retryAfter` optionally seconds for the `Retry-After` header.
  */
 export class TooManyRequestsError extends RequestError {
-  static readonly retryable = true;
+  static override readonly retryable = true;
 
   constructor(
     message = "Too Many Requests",
@@ -306,7 +306,7 @@ export class ParseError extends RequestError {
 
 /** 400 Bad Request — a cookie's signature failed verification (origin `auth`). */
 export class InvalidCookieSignature extends RequestError {
-  static readonly origin: FaultOrigin = "auth";
+  static override readonly origin: FaultOrigin = "auth";
 
   constructor(public readonly key: string) {
     super(400, `"${key}" has invalid cookie signature`, "INVALID_COOKIE_SIGNATURE");
@@ -324,7 +324,7 @@ export interface InternalErrorOptions extends Omit<AppErrorOptions, "message"> {
 
 /** 500 Internal Server Error — an unhandled server-side failure (origin `internal`). */
 export class InternalError extends HTTPError {
-  static readonly origin: FaultOrigin = "internal";
+  static override readonly origin: FaultOrigin = "internal";
 
   constructor(message = "Internal Server Error", options: InternalErrorOptions = {}) {
     super(options.status ?? 500, message, options.code ?? "INTERNAL_ERROR", options.details, {

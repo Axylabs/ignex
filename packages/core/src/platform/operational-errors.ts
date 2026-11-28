@@ -64,8 +64,8 @@ export interface DBErrorOptions {
  * rejected credential or a constraint violation.
  */
 export class DBError extends HTTPError {
-  static readonly origin: FaultOrigin = "db";
-  static readonly retryable = true;
+  static override readonly origin: FaultOrigin = "db";
+  static override readonly retryable = true;
 
   /** Datastore the failure came from (`MongoDB`, `PostgreSQL`, …). */
   readonly service?: string;
@@ -114,8 +114,8 @@ export interface ConfigErrorOptions extends Omit<AppErrorOptions, "message"> {
  * Not retryable: something must be fixed and the app restarted.
  */
 export class ConfigError extends HTTPError {
-  static readonly origin: FaultOrigin = "config";
-  static readonly retryable = false;
+  static override readonly origin: FaultOrigin = "config";
+  static override readonly retryable = false;
 
   constructor(message = "Invalid configuration", options: ConfigErrorOptions = {}) {
     super(options.status ?? 500, message, options.code ?? "IGN_CONFIG_ERROR", options.details, {
@@ -147,8 +147,8 @@ export interface UpstreamErrorOptions extends Omit<AppErrorOptions, "message"> {
  * origin `network`, 502. Not the client's fault and not this server's own logic.
  */
 export class UpstreamError extends HTTPError {
-  static readonly origin: FaultOrigin = "network";
-  static readonly retryable = true;
+  static override readonly origin: FaultOrigin = "network";
+  static override readonly retryable = true;
 
   /** The upstream host/URL the call targeted. */
   readonly target?: string;
@@ -183,8 +183,8 @@ export interface DependencyErrorOptions extends Omit<AppErrorOptions, "message">
  * installed, an addon that failed to load, a binary that is not on PATH.
  */
 export class DependencyError extends HTTPError {
-  static readonly origin: FaultOrigin = "dependency";
-  static readonly retryable = false;
+  static override readonly origin: FaultOrigin = "dependency";
+  static override readonly retryable = false;
 
   /** The package/addon/binary that is missing. */
   readonly dependency?: string;
