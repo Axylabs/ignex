@@ -14,10 +14,6 @@
       "lines": 510,
       "rationale": "CLI event command \u2014 Tier E"
     },
-    "packages/cli/src/commands/ops.ts": {
-      "lines": 747,
-      "rationale": "CLI ops command \u2014 Tier E (systemd target + install.sh + generated secrets); deploy-artifact input validation wired at every generator entry (systemd/compose/docker/ci)"
-    },
     "packages/cli/src/templates/routes.ts": {
       "lines": 621,
       "rationale": "CLI routes templates \u2014 Tier E"
@@ -41,14 +37,6 @@
     "packages/compiler/src/phases/codegen/routes/context.ts": {
       "lines": 412,
       "rationale": "context route codegen \u2014 Tier D"
-    },
-    "packages/compiler/src/sdk/realtime.ts": {
-      "lines": 795,
-      "rationale": "SDK realtime client surface \u2014 Tier D"
-    },
-    "packages/compiler/src/sdk/typescript.ts": {
-      "lines": 687,
-      "rationale": "SDK TS client generation \u2014 Tier D"
     },
     "packages/compiler/src/types.ts": {
       "lines": 478,
