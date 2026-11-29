@@ -316,6 +316,10 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   `ignex ops docker` Dockerfile template builds on `oven/bun:1.4.5-slim`
   (was 1.4.2), so generated production images compile on the runtime CI
   verifies.
+- **The osv-scanner config uses `effectiveUntil`.** Dependabot's actions bump
+  moved `osv-scanner-action` to v2.7.1, which deprecates the `ignoreUntil`
+  spelling of the `IgnoredVulns` expiry key (a warning today): flipped now
+  rather than when it turns into an error.
 
 ## [0.2.7] — 2026-11-12
 
