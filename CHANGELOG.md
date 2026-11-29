@@ -295,6 +295,12 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   re-fails and forces a revisit when upstream ships the fix. picomatch is
   dev-only in this tree (knip / vitest / vite / @parcel/watcher) and never
   parses untrusted globs.
+- **Toolchain: Bun 1.4.5 everywhere.** PR CI, the nightly sweep and the
+  docs-site build pin `BUN_VERSION: 1.4.5` (was 1.4.2), `@types/bun` moves
+  `^1.4.4` → `^1.4.5` so the type surface matches the runtime, and the
+  `ignex ops docker` Dockerfile template builds on `oven/bun:1.4.5-slim`
+  (was 1.4.2), so generated production images compile on the runtime CI
+  verifies.
 
 ## [0.2.7] — 2026-11-12
 

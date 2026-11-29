@@ -113,7 +113,7 @@
     "@elysia/cors": "^1.4.3",
     "@ignex/nova": "^0.2.1",
     "@tailwindcss/cli": "^4.3.5",
-    "@types/bun": "^1.4.4",
+    "@types/bun": "^1.4.5",
     "@vitest/coverage-v8": "^5.1.0",
     "@vitest/ui": "^5.1.0",
     "ajv": "^8.20.0",
