@@ -5,12 +5,32 @@
  * `packages/core/test/nova-plugin.test.ts` inject a fake loader instead).
  *
  * Covers the framework lifecycle, auth claims, immediate topic/group calls,
- * hardened option forwarding, binary inbound dispatch, and broadcast output.
+ * hardened option forwarding, binary inbound dispatch, broadcast output, and
+ * the fail-closed refusal of an anonymous upgrade.
  * Usage: bun scripts/verify-nova-plugin.ts
  */
 
-import { createApp, novaAuthFromHook, novaPlugin } from "@ignex/core";
+import {
+  continueHook,
+  createApp,
+  type HookFn,
+  novaAuthFromHook,
+  novaPlugin,
+  setUser,
+} from "@ignex/core";
 import { createClient } from "@ignex/nova/client";
+
+// A real auth hook on the standard contract. The bridge hands the hook a
+// Map-backed `state`, and the user must be recorded through `setUser` (what
+// `jwtAuth`/`bearerAuth` do) — a plain `ctx.state = {...}` write is invisible
+// to it and the upgrade is refused 401. Browser WebSockets cannot send an
+// Authorization header, so the credential travels in the query string.
+const tokenHook: HookFn = (ctx) => {
+  if (new URL(ctx.req.url).searchParams.get("token") === "t1") {
+    setUser(ctx, { sub: "u-1", groups: ["testers"] });
+  }
+  return continueHook(ctx);
+};
 
 const nova = novaPlugin({
   port: 0,
@@ -23,18 +43,7 @@ const nova = novaPlugin({
   resume: { historySize: 64, ttlMs: 5000 },
   authorizeTopic: (topic) => topic === "prices",
   authorizeGroup: (group) => group === "testers" || group === "immediate-group",
-  authenticate: novaAuthFromHook((async (ctx: {
-    req?: Request;
-    state?: Record<string, unknown>;
-  }) => {
-    const url = ctx.req?.url ?? "";
-    if (new URL(url).searchParams.get("token") === "t1") {
-      ctx.state = {
-        user: { sub: "u-1", groups: ["testers"] },
-      };
-    }
-    return undefined;
-  }) as never),
+  authenticate: novaAuthFromHook(tokenHook),
 });
 
 const app = createApp({
@@ -114,6 +123,28 @@ try {
 
   await withTimeout(receivedTrade, 5000, "server echo trade");
   console.log("[verify-nova] immediate membership + binary echo — OK");
+
+  // Fail-closed: a REAL anonymous WebSocket handshake must never reach `open`.
+  // (A plain `fetch` cannot test this — the server answers an incomplete
+  // handshake with 400 whether or not auth would have passed.) No verdict
+  // inside the window fails the gate too: silence is not a refusal.
+  const anonymousOpened = await new Promise<boolean>((resolve, reject) => {
+    const socket = new WebSocket(`ws://localhost:${server.port}/ws`);
+    const verdict = (accepted: boolean): void => {
+      clearTimeout(timer);
+      socket.close();
+      resolve(accepted);
+    };
+    const timer = setTimeout(
+      () => reject(new Error("timed out waiting for the anonymous upgrade verdict")),
+      5000,
+    );
+    socket.onopen = () => verdict(true);
+    socket.onclose = () => verdict(false);
+  });
+  if (anonymousOpened) throw new Error("anonymous upgrade was accepted");
+  console.log("[verify-nova] anonymous upgrade refused (fail-closed)");
+
   client.close();
   await app.stop({ stopDeadlineMs: 2000 });
   console.log("[verify-nova] OK — real @ignex/nova integration verified.");

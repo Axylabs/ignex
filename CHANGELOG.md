@@ -267,6 +267,15 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   path/request-id views plus a real Map-backed state, treats both `HookResult`
   shapes (`{ok:false,response}` halts and bare `Response`s) as rejection, and
   is pinned by a test that runs the actual `bearerAuth` hook through it.
+- **`verify:nova` passes against the workspace again.** The real-`@ignex/nova`
+  end-to-end check (required by the pre-release `bun run verify:all`) had been
+  red since that bridge repair: its hand-written hook still wrote
+  `ctx.state = { user }`, a shape the Map-backed bridge never reads, so every
+  upgrade was refused 401. The hook now uses the standard contract (`setUser` +
+  `continueHook`) and the check gained a fail-closed assertion — a real
+  anonymous WebSocket handshake must never reach `open`. No CI job runs this
+  gate (only the pre-release checklist does), which is how it stayed red
+  unnoticed.
 
 - **CI: generated servers boot again where castrum is not resolvable.**
   `@ignex/native`'s packed-decode read helpers (`ffiBuf`/`ffiString`/`ffiU32`/
