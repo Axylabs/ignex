@@ -276,6 +276,12 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   anonymous WebSocket handshake must never reach `open`. No CI job runs this
   gate (only the pre-release checklist does), which is how it stayed red
   unnoticed.
+- **The docs-site link gate no longer fails on a transient 5xx.**
+  `check:links` fired every external URL as one anonymous HEAD/GET burst with
+  no retry, so a single GitHub 503 from a shared runner IP failed the
+  "Docs site" workflow and blocked the Pages deploy (twice in a row on the
+  same link). Transient answers — 5xx, 429, 408 and transport errors — are
+  now retried with backoff; a definitive 4xx still fails on the first answer.
 
 - **CI: generated servers boot again where castrum is not resolvable.**
   `@ignex/native`'s packed-decode read helpers (`ffiBuf`/`ffiString`/`ffiU32`/

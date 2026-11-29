@@ -10,7 +10,9 @@
  *                         when they carry a #fragment, the target page must
  *                         contain that anchor id
  *   2. src assets       — must exist in the built output
- *   3. external http(s) — must respond (HEAD, GET fallback) with < 400
+ *   3. external http(s) — must respond (HEAD, GET fallback) with < 400;
+ *                         transient answers (5xx / 429 / 408, transport
+ *                         errors) are retried with backoff first
  *
  * Usage: bun scripts/check-links.mjs [--skip-external]
  * Exit non-zero on any internal/anchor failure or unreachable external.
@@ -22,6 +24,13 @@ const DIST = new URL("../.vitepress/dist", import.meta.url).pathname;
 const BASE = "/ignex/"; // keep in sync with .vitepress/config.mts
 const SKIP_EXTERNAL = process.argv.includes("--skip-external");
 const TIMEOUT_MS = 12_000;
+// Waits between attempts per method for TRANSIENT answers only. GitHub
+// intermittently answers 503 to a burst of anonymous HEAD/GETs from a shared
+// runner IP; one such answer must not fail the deploy. A real dead link is a
+// 4xx and still fails on the first answer.
+const RETRY_DELAYS_MS = [1_000, 3_000, 6_000];
+const isTransientStatus = (status) => status === 408 || status === 429 || status >= 500;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const stripTags = (html) => html.replace(/<!--[\s\S]*?-->/g, " ");
 
@@ -70,21 +79,42 @@ function hasAnchor(html, id) {
   return new RegExp(`(?:id|name)=["']${id.replace(/"/g, '\\"')}["']`).test(stripTags(html));
 }
 
+/** One request; resolves to `{ status }` or `{ error }` — never throws. */
+async function request(url, method) {
+  try {
+    const res = await fetch(url, {
+      method,
+      redirect: "follow",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    await res.body?.cancel(); // release the socket for the next attempt
+    return { status: res.status };
+  } catch (e) {
+    return { error: String(e).slice(0, 80) };
+  }
+}
+
 async function checkExternal(url) {
+  let detail = "unreachable";
   for (const method of ["HEAD", "GET"]) {
-    try {
-      const res = await fetch(url, {
-        method,
-        redirect: "follow",
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      if (res.status < 400) return { ok: true };
-      if (method === "GET") return { ok: false, detail: `HTTP ${res.status}` };
-    } catch (e) {
-      if (method === "GET") return { ok: false, detail: String(e).slice(0, 80) };
+    for (let attempt = 0; ; attempt++) {
+      const r = await request(url, method);
+      if (r.status === undefined) {
+        detail = r.error;
+        // A transport error on HEAD is not retried — GET retries it anyway.
+        if (method === "HEAD") break;
+      } else if (r.status < 400) {
+        return { ok: true };
+      } else {
+        detail = `HTTP ${r.status}`;
+        // A definitive 4xx is final for this method (e.g. HEAD → 405 → GET).
+        if (!isTransientStatus(r.status)) break;
+      }
+      if (attempt >= RETRY_DELAYS_MS.length) break;
+      await sleep(RETRY_DELAYS_MS[attempt]);
     }
   }
-  return { ok: false, detail: "unreachable" };
+  return { ok: false, detail };
 }
 
 const files = [...walk(DIST)].filter((f) => f.endsWith(".html"));
