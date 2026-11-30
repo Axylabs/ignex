@@ -1080,9 +1080,11 @@ production consumers.
 ### Runtime / Bun version pin (2026-08-14)
 
 The local Bun reports `1.4.0` but is actually the canary family
-(`1.4.0-canary.1+b5afcacd7`) — it **masquerades as stable**. CI installs the
-stable channel via `oven-sh/setup-bun@v2` with `bun-version: latest`, so CI runs
-are stable-channel only. **Recommendation:** pin a stable Bun locally
+(`1.4.0-canary.1+b5afcacd7`) — it **masquerades as stable**. CI installs ONE
+exact stable version — `env.BUN_VERSION` in each workflow, handed to
+`.github/actions/ci-setup` (`oven-sh/setup-bun@v2`) — never `latest`, so PR CI,
+the nightly sweep and the docs-site build all run the same stable runtime.
+**Recommendation:** pin a stable Bun locally
 (`bun upgrade --stable` or a pinned install) whenever producing definitive perf
 numbers, since benches on the canary build are not directly comparable to CI
 stable numbers. No code change is required — this is a tooling/benchmarking note

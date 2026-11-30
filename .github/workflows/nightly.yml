@@ -33,7 +33,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BUN_VERSION: 1.4.2
+  BUN_VERSION: 1.4.5
   # Pinned castrum revision (see ci.yml CASTRUM_REF for the bump procedure) —
   # the nightly sweep must exercise the SAME addon production installs. Pinned
   # to the v0.11.0 TAG commit (HTML auto-escape by default — required by the

@@ -267,6 +267,21 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   path/request-id views plus a real Map-backed state, treats both `HookResult`
   shapes (`{ok:false,response}` halts and bare `Response`s) as rejection, and
   is pinned by a test that runs the actual `bearerAuth` hook through it.
+- **`verify:nova` passes against the workspace again.** The real-`@ignex/nova`
+  end-to-end check (required by the pre-release `bun run verify:all`) had been
+  red since that bridge repair: its hand-written hook still wrote
+  `ctx.state = { user }`, a shape the Map-backed bridge never reads, so every
+  upgrade was refused 401. The hook now uses the standard contract (`setUser` +
+  `continueHook`) and the check gained a fail-closed assertion — a real
+  anonymous WebSocket handshake must never reach `open`. No CI job runs this
+  gate (only the pre-release checklist does), which is how it stayed red
+  unnoticed.
+- **The docs-site link gate no longer fails on a transient 5xx.**
+  `check:links` fired every external URL as one anonymous HEAD/GET burst with
+  no retry, so a single GitHub 503 from a shared runner IP failed the
+  "Docs site" workflow and blocked the Pages deploy (twice in a row on the
+  same link). Transient answers — 5xx, 429, 408 and transport errors — are
+  now retried with backoff; a definitive 4xx still fails on the first answer.
 
 - **CI: generated servers boot again where castrum is not resolvable.**
   `@ignex/native`'s packed-decode read helpers (`ffiBuf`/`ffiString`/`ffiU32`/
@@ -295,6 +310,16 @@ versions adhere to [SemVer](https://semver.org/spec/v2.0.0.html).
   re-fails and forces a revisit when upstream ships the fix. picomatch is
   dev-only in this tree (knip / vitest / vite / @parcel/watcher) and never
   parses untrusted globs.
+- **Toolchain: Bun 1.4.5 everywhere.** PR CI, the nightly sweep and the
+  docs-site build pin `BUN_VERSION: 1.4.5` (was 1.4.2), `@types/bun` moves
+  `^1.4.4` → `^1.4.5` so the type surface matches the runtime, and the
+  `ignex ops docker` Dockerfile template builds on `oven/bun:1.4.5-slim`
+  (was 1.4.2), so generated production images compile on the runtime CI
+  verifies.
+- **The osv-scanner config uses `effectiveUntil`.** Dependabot's actions bump
+  moved `osv-scanner-action` to v2.7.1, which deprecates the `ignoreUntil`
+  spelling of the `IgnoredVulns` expiry key (a warning today): flipped now
+  rather than when it turns into an error.
 
 ## [0.2.7] — 2026-11-12
 
